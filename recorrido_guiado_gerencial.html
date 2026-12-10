@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tour Guiado & Video Animado • Sistema Gerencial SCS-AT CENAM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --cenam-blue: #1e40af;
+      --cenam-blue-light: #eff6ff;
+      --cenam-emerald: #10b981;
+      --cenam-emerald-light: #ecfdf5;
+      --cenam-amber: #f59e0b;
+      --cenam-purple: #7c3aed;
+      --bg-dark: #090d16;
+      --bg-card: #0f172a;
+      --bg-surface: #1e293b;
+      --border-color: #334155;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --radius-lg: 16px;
+      --radius-md: 10px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(30, 64, 175, 0.25) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(124, 58, 237, 0.2) 0px, transparent 50%);
+    }
+
+    /* Contenedor Principal Estilo Cinema Player */
+    .player-container {
+      width: 100%;
+      max-width: 1220px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Header del Reproductor */
+    .player-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 18px 26px;
+      background: #0b1120;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .brand-title-box {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-logo-badge {
+      width: 40px;
+      height: 40px;
+      background: linear-gradient(135deg, #1e40af, #3b82f6);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 1.1rem;
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4);
+    }
+
+    .brand-text h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #fff;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-text p {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      background: rgba(37, 99, 235, 0.15);
+      border: 1px solid rgba(37, 99, 235, 0.35);
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #60a5fa;
+      letter-spacing: 0.04em;
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #3b82f6;
+      animation: pulse 1.8s infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(0.9); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
+      70% { transform: scale(1.1); box-shadow: 0 0 0 8px rgba(59, 130, 246, 0); }
+      100% { transform: scale(0.9); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+    }
+
+    /* Línea de Capítulos / Escenas */
+    .chapters-bar {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 6px;
+      padding: 10px 24px;
+      background: #090e1a;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .chapter-tab {
+      padding: 6px 8px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      border-radius: 6px;
+      transition: background 0.2s;
+    }
+
+    .chapter-tab:hover {
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .chapter-progress-track {
+      height: 4px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .chapter-progress-fill {
+      height: 100%;
+      background: #3b82f6;
+      width: 0%;
+      transition: width 0.1s linear;
+    }
+
+    .chapter-tab.completed .chapter-progress-fill {
+      background: var(--cenam-emerald);
+      width: 100%;
+    }
+
+    .chapter-info {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .chapter-tab.active .chapter-info {
+      color: #93c5fd;
+      font-weight: 700;
+    }
+
+    /* Grilla Central: Escenario de Animación + Panel Explicativo */
+    .stage-grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      min-height: 480px;
+      background: #0c1222;
+    }
+
+    @media (max-width: 900px) {
+      .stage-grid { grid-template-columns: 1fr; }
+      .chapters-bar { grid-template-columns: repeat(3, 1fr); }
+    }
+
+    /* Escenario Visual Animado */
+    .visual-stage {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      border-right: 1px solid var(--border-color);
+      background: #080c16;
+      position: relative;
+    }
+
+    .screen-canvas {
+      flex: 1;
+      background: var(--bg-surface);
+      border: 1px solid #334155;
+      border-radius: var(--radius-md);
+      position: relative;
+      overflow: hidden;
+      padding: 16px;
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .stage-subtitle-caption {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid #334155;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      color: #93c5fd;
+    }
+
+    /* Cursor Virtual */
+    .virtual-cursor {
+      position: absolute;
+      pointer-events: none;
+      z-index: 100;
+      transition: all 0.6s cubic-bezier(0.25, 1, 0.5, 1);
+      transform: translate(-10%, -10%);
+    }
+
+    .cursor-icon {
+      font-size: 26px;
+      filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.7));
+    }
+
+    .click-ripple {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: rgba(245, 158, 11, 0.5);
+      border: 2px solid #fbbf24;
+      animation: ripple 0.5s ease-out forwards;
+    }
+
+    @keyframes ripple {
+      0% { transform: scale(0.3); opacity: 1; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+
+    /* Panel Explicativo */
+    .info-panel {
+      padding: 30px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      background: var(--bg-card);
+    }
+
+    .category-tag {
+      display: inline-block;
+      align-self: flex-start;
+      padding: 4px 10px;
+      background: rgba(30, 64, 175, 0.2);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #60a5fa;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .scene-title {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: #fff;
+      line-height: 1.25;
+    }
+
+    .scene-desc {
+      font-size: 0.9rem;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+
+    .benefits-box {
+      background: #141f36;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .benefits-title {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: #93c5fd;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .benefits-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .benefits-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 0.83rem;
+      color: #94a3b8;
+      line-height: 1.4;
+    }
+
+    .benefit-check {
+      color: var(--cenam-emerald);
+      font-weight: bold;
+    }
+
+    /* Controles Inferiores */
+    .playback-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 26px;
+      background: #090e1a;
+      border-top: 1px solid var(--border-color);
+    }
+
+    .playback-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-ctrl {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 1rem;
+      transition: all 0.2s;
+    }
+
+    .btn-ctrl:hover {
+      background: #334155;
+      border-color: #60a5fa;
+    }
+
+    .btn-play-pause {
+      background: var(--cenam-blue);
+      border-color: #3b82f6;
+    }
+
+    .btn-play-pause:hover {
+      background: #2563eb;
+    }
+
+    .time-indicator {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-left: 12px;
+    }
+
+    .playback-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .speed-btn {
+      padding: 5px 12px;
+      border-radius: 6px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .speed-btn.active {
+      background: var(--cenam-blue);
+      color: #fff;
+      border-color: #60a5fa;
+    }
+
+    /* Maquetas Visuales de Simulación */
+    .sim-content { width: 100%; height: 100%; display: none; flex-direction: column; gap: 12px; }
+    .sim-content.active { display: flex; animation: fadeIn 0.3s ease; }
+
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+    /* Escena 1 */
+    .sim-tabs-highlight {
+      background: rgba(30, 58, 138, 0.2);
+      border: 2px dashed #3b82f6;
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .sim-tabs-header-text { font-size: 0.72rem; font-weight: bold; color: #60a5fa; }
+    .sim-tabs-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .sim-tab-item {
+      background: #334155;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 0.75rem;
+      transition: all 0.3s;
+    }
+    .sim-tab-item.pulse {
+      background: #1e3a8a;
+      border-color: #60a5fa;
+      box-shadow: 0 0 16px rgba(96, 165, 250, 0.5);
+      transform: scale(1.03);
+    }
+    .sim-tab-item strong { color: #fff; }
+    .sim-tab-item small { color: #94a3b8; font-size: 0.68rem; }
+    .sim-filterbar-ghost {
+      margin-top: auto;
+      background: rgba(51, 65, 85, 0.4);
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 12px;
+      text-align: center;
+      font-size: 0.74rem;
+      color: #94a3b8;
+    }
+
+    /* Escena 2 */
+    .sim-series-container {
+      background: #0b1120;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .sim-series-title { font-size: 0.8rem; font-weight: 700; color: #93c5fd; }
+    .sim-chips-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+    .sim-chip {
+      padding: 6px 12px;
+      background: #1e293b;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      font-size: 0.74rem;
+      color: #cbd5e1;
+      transition: all 0.3s;
+    }
+    .sim-chip.glow-active {
+      background: #2563eb;
+      border-color: #60a5fa;
+      color: #fff;
+      font-weight: bold;
+      box-shadow: 0 0 16px rgba(37, 99, 235, 0.6);
+      transform: scale(1.04);
+    }
+    .sim-lab-box {
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.74rem;
+      color: #6ee7b7;
+    }
+
+    /* Escena 3 */
+    .sim-kpi-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .sim-card-kpi {
+      background: #0b1120;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .sim-card-kpi .val { font-size: 1.3rem; font-weight: 800; color: #60a5fa; }
+    .sim-card-kpi.green .val { color: #34d399; }
+    .sim-card-kpi.purple .val { color: #c084fc; }
+    .sim-card-kpi .lbl { font-size: 0.68rem; color: #94a3b8; }
+    .sim-graph-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; }
+    .sim-graph-box {
+      background: #0b1120;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-size: 0.74rem;
+    }
+
+    /* Escena 4 */
+    .sim-infra-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .sim-infra-pill {
+      background: #0b1120;
+      border: 1px solid #334155;
+      padding: 8px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: bold;
+      color: #60a5fa;
+      text-align: center;
+    }
+    .sim-infra-pill.purple { color: #c084fc; }
+    .sim-infra-pill.green { color: #34d399; }
+    .sim-infra-pill.amber { color: #fbbf24; }
+    .sim-matrix-table {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      background: #0b1120;
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 0.72rem;
+      text-align: center;
+      margin-top: auto;
+    }
+    .m-cell { padding: 8px; background: #1e293b; border-radius: 4px; }
+    .m-cell.head { font-weight: bold; color: #94a3b8; }
+    .m-cell.hi { background: #7c3aed; color: #fff; font-weight: bold; }
+
+    /* Escena 5 */
+    .sim-search-container {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #0b1120;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      font-size: 0.8rem;
+    }
+    .sim-search-input {
+      background: #1e293b;
+      border: 1px solid #3b82f6;
+      border-radius: 6px;
+      padding: 5px 12px;
+      color: #60a5fa;
+      font-family: monospace;
+      font-size: 0.85rem;
+    }
+    .sim-table {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: #0b1120;
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 0.72rem;
+      margin-top: 8px;
+    }
+    .sim-tr {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.5fr 1fr;
+      padding: 8px;
+      background: #1e293b;
+      border-radius: 6px;
+    }
+    .sim-tr.head { background: transparent; color: #94a3b8; font-weight: bold; }
+    .sim-tr.active-row { background: #1e3a8a; border: 1px solid #60a5fa; }
+
+    /* Escena 6 */
+    .sim-pill-float {
+      position: absolute;
+      bottom: 24px;
+      right: 24px;
+      background: #090e1a;
+      border: 1px solid #10b981;
+      box-shadow: 0 0 20px rgba(16, 185, 129, 0.45);
+      border-radius: 999px;
+      padding: 8px 18px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.78rem;
+    }
+    .pill-btn-mini {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="player-container">
+    <!-- Header -->
+    <div class="player-header">
+      <div class="brand-title-box">
+        <div class="brand-logo-badge">C</div>
+        <div class="brand-text">
+          <h1>SCS-AT &bull; Recorrido Guiado & Ayuda Visual Gerencial</h1>
+          <p>Centro Nacional de Metrología (CENAM) &bull; Guía Interactiva Paso a Paso</p>
+        </div>
+      </div>
+      <div class="live-badge">
+        <span class="pulse-dot"></span>
+        <span>ANIMACIÓN EN VIVO</span>
+      </div>
+    </div>
+
+    <!-- Barra de Capítulos / Escenas -->
+    <div class="chapters-bar" id="chaptersBar">
+      <!-- Inyectado dinámicamente con JS -->
+    </div>
+
+    <!-- Escenario Principal -->
+    <div class="stage-grid">
+      <!-- Lado Izquierdo: Visualización Animada -->
+      <div class="visual-stage">
+        <div class="screen-canvas" id="screenCanvas">
+          <!-- Cursor Virtual -->
+          <div class="virtual-cursor" id="virtualCursor">
+            <span class="cursor-icon">👆</span>
+            <div class="click-ripple" id="clickRipple" style="display:none;"></div>
+          </div>
+
+          <!-- Escena 1: Pestaña 1 (Servicios & Demanda) -->
+          <div class="sim-content" id="sim-0">
+            <div class="sim-kpi-3">
+              <div class="sim-card-kpi">
+                <span class="val">23,701</span>
+                <span class="lbl">Servicios Entregados</span>
+              </div>
+              <div class="sim-card-kpi green">
+                <span class="val">$18.9M MXN</span>
+                <span class="lbl">Ingresos Deduplicados</span>
+              </div>
+              <div class="sim-card-kpi purple">
+                <span class="val">83.5%</span>
+                <span class="lbl">Con Sistema (SM)</span>
+              </div>
+            </div>
+            <div class="sim-graph-row">
+              <div class="sim-graph-box">
+                <strong>Distribución de Cobertura</strong>
+                <span style="color:#60a5fa;">🔵 SM + PN (68.2%)</span>
+                <span style="color:#fbbf24;">🟡 Solo SM (15.3%)</span>
+                <span style="color:#34d399;">🟢 Solo PN (14.2%)</span>
+                <span style="color:#f87171;">🔴 Sin Asignar (2.3%)</span>
+              </div>
+              <div class="sim-graph-box">
+                <strong>Evolución Mensual (Series 400-800)</strong>
+                <div style="display:flex; align-items:flex-end; gap:6px; height:50px;">
+                  <div style="flex:1; background:#3b82f6; height:45%; border-radius:2px;"></div>
+                  <div style="flex:1; background:#3b82f6; height:75%; border-radius:2px;"></div>
+                  <div style="flex:1; background:#3b82f6; height:60%; border-radius:2px;"></div>
+                  <div style="flex:1; background:#3b82f6; height:90%; border-radius:2px;"></div>
+                  <div style="flex:1; background:#3b82f6; height:65%; border-radius:2px;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Escena 2: Pestaña 2 (Infraestructura & Red M-M) -->
+          <div class="sim-content" id="sim-1">
+            <div class="sim-infra-grid">
+              <div class="sim-infra-pill">140 Sistemas</div>
+              <div class="sim-infra-pill purple">44 Patrones</div>
+              <div class="sim-infra-pill green">225 Enlaces</div>
+              <div class="sim-infra-pill amber">51 Multi-Patrón (36.4%)</div>
+            </div>
+            <div class="sim-matrix-table">
+              <div class="m-cell head">Dir</div>
+              <div class="m-cell head">D400</div>
+              <div class="m-cell head">D500</div>
+              <div class="m-cell head">D700</div>
+              <div class="m-cell">S410</div>
+              <div class="m-cell hi">12</div>
+              <div class="m-cell">0</div>
+              <div class="m-cell">3</div>
+              <div class="m-cell">S740</div>
+              <div class="m-cell">0</div>
+              <div class="m-cell">0</div>
+              <div class="m-cell hi">19</div>
+            </div>
+            <div style="font-size:0.75rem; color:#c084fc; margin-top:6px;">
+              🕸️ Matriz Inter-Dirección: 69 transferencias tecnológicas transversales entre divisiones.
+            </div>
+          </div>
+
+          <!-- Escena 3: Pestaña 3 (Sectores Atendidos) -->
+          <div class="sim-content" id="sim-2">
+            <div class="sim-kpi-3">
+              <div class="sim-card-kpi green">
+                <span class="val">28.4%</span>
+                <span class="lbl">Eje I: Bienestar & Salud</span>
+              </div>
+              <div class="sim-card-kpi" style="border-left-color:#f59e0b;">
+                <span class="val" style="color:#f59e0b;">34.1%</span>
+                <span class="lbl">Eje II: Comercio</span>
+              </div>
+              <div class="sim-card-kpi purple">
+                <span class="val">37.5%</span>
+                <span class="lbl">Eje III: Competitividad</span>
+              </div>
+            </div>
+            <div class="sim-table" style="margin-top:10px;">
+              <div class="sim-tr head">
+                <span>Sector Productivo</span><span>Eje Nacional</span><span>Demanda</span>
+              </div>
+              <div class="sim-tr active-row">
+                <strong style="color:#60a5fa;">Automotriz y Manufactura</strong>
+                <span>Eje III: Competitividad</span>
+                <span style="color:#34d399; font-weight:bold;">8,412 serv</span>
+              </div>
+              <div class="sim-tr">
+                <strong style="color:#60a5fa;">Salud y Clínico</strong>
+                <span>Eje I: Bienestar</span>
+                <span style="color:#34d399;">4,890 serv</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Escena 4: Pestaña 4 (Gestión de Asignaciones) -->
+          <div class="sim-content" id="sim-3">
+            <div class="sim-infra-grid" style="grid-template-columns:repeat(4,1fr);">
+              <div class="sim-infra-pill">5,676 Catálogo</div>
+              <div class="sim-infra-pill green">3,874 SM + PN</div>
+              <div class="sim-infra-pill amber">1,671 SM o PN</div>
+              <div class="sim-infra-pill" style="border-color:#ef4444; color:#ef4444; background:rgba(239,68,68,0.15);">131 Sin Asignar</div>
+            </div>
+            <div class="sim-table" style="margin-top:8px;">
+              <div class="sim-tr head">
+                <span>CIS</span><span>Descripción</span><span>Sistema</span><span>Estado</span>
+              </div>
+              <div class="sim-tr active-row">
+                <strong style="color:#f59e0b; font-family:monospace;">C000104</strong>
+                <span>Calibración Bloques Patrón</span>
+                <span>[S-740-01] Interferómetro</span>
+                <span style="color:#34d399; font-weight:bold;">🟢 SM + PN</span>
+              </div>
+              <div class="sim-tr">
+                <strong style="color:#f59e0b; font-family:monospace;">C000882</strong>
+                <span>Atenuación Óptica</span>
+                <span style="color:#ef4444;">Sin Sistema</span>
+                <span style="color:#ef4444; font-weight:bold;">🔴 Sin Asignar</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Escena 5: Pestaña 5 (Auditoría Transaccional) -->
+          <div class="sim-content" id="sim-4">
+            <div class="sim-search-container">
+              <span>🔍 Buscar Folio CIS:</span>
+              <div class="sim-search-input">C000451<span style="animation:pulse 0.8s infinite;">|</span></div>
+            </div>
+            <div class="sim-table">
+              <div class="sim-tr head">
+                <span>CIS</span><span>División</span><span>Sistema</span><span>Patrón</span>
+              </div>
+              <div class="sim-tr active-row">
+                <span style="color:#f59e0b; font-family:monospace; font-weight:bold;">C000451</span>
+                <span>740 Dimensional</span>
+                <span>Máquina Coordenadas</span>
+                <span style="color:#34d399; font-weight:bold;">PN-04 Longitud</span>
+              </div>
+              <div class="sim-tr">
+                <span style="color:#f59e0b; font-family:monospace;">C000452</span>
+                <span>510 Eléctrica</span>
+                <span>Puente Resistencia</span>
+                <span style="color:#34d399;">PN-01 Voltaje</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Escena 6: Sincronización en Vivo UTC-6 -->
+          <div class="sim-content" id="sim-5">
+            <div style="padding:14px; color:#94a3b8; font-size:0.8rem; line-height:1.6;">
+              <p>Al desplazarse hacia abajo en la pantalla, el indicador de sincronización permanece visible con la hora oficial:</p>
+            </div>
+            <div class="sim-pill-float">
+              <span style="color:#10b981;">●</span>
+              <div>
+                <strong>Base de datos en vivo</strong><br>
+                <small style="color:#94a3b8;">Hora oficial: 15:34:57 (UTC-6) &bull; Consulta en caliente</small>
+              </div>
+              <button class="pill-btn-mini">Actualizar</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="stage-subtitle-caption" id="stageCaption">
+          ✨ Cargando escenario...
+        </div>
+      </div>
+
+      <!-- Lado Derecho: Tarjeta Explicativa de Negocio -->
+      <div class="info-panel">
+        <div>
+          <span class="category-tag" id="sceneTag">Estructura</span>
+          <h2 class="scene-title" id="sceneTitle">1. Servicios & Demanda Comercial</h2>
+          <p class="scene-desc" id="sceneDesc">Descripción detallada de la opción seleccionada.</p>
+        </div>
+
+        <div class="benefits-box">
+          <div class="benefits-title">
+            <span>🛡️ Beneficio Clave para la Gerencia:</span>
+          </div>
+          <ul class="benefits-list" id="benefitsList">
+            <!-- Inyectado dinámicamente -->
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Barra de Controles Inferiores -->
+    <div class="playback-bar">
+      <div class="playback-left">
+        <button class="btn-ctrl" id="btnRestart" title="Reiniciar tour">↺</button>
+        <button class="btn-ctrl" id="btnPrev" title="Anterior escena">&larr;</button>
+        <button class="btn-ctrl btn-play-pause" id="btnPlayPause" title="Pausar / Reproducir">❚❚</button>
+        <button class="btn-ctrl" id="btnNext" title="Siguiente escena">&rarr;</button>
+        <span class="time-indicator" id="timeIndicator">Escena 1 de 6</span>
+      </div>
+
+      <div class="playback-right">
+        <button class="speed-btn active" id="spd1">1.0x</button>
+        <button class="speed-btn" id="spd15">1.5x</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SCENES = [
+      {
+        tag: 'Pestaña 1 • Demanda',
+        title: '1. Servicios & Demanda Comercial',
+        caption: 'Pestaña 1: Ingresos deduplicados reales, series 400-800 y cobertura de mercado.',
+        desc: 'Muestra los ingresos comerciales reales sin inflar cifras por doble conteo cuando múltiples sistemas atienden un mismo servicio. Identifica los estados de cobertura: SM + PN, Solo SM, Solo PN y Sin Asignar.',
+        benefits: [
+          'Ingresos deduplicados para proyecciones financieras institucionales exactas.',
+          'Distribución de calidad: SM + PN (68.2%), Solo SM (15.3%), Solo PN (14.2%), Sin Asignar (2.3%).',
+          'Gráfico temporal interactivo con comparativas mensuales y series 400s a 800s.'
+        ],
+        cursorTargets: [
+          { x: 25, y: 30, click: false },
+          { x: 50, y: 30, click: false },
+          { x: 75, y: 70, click: false }
+        ]
+      },
+      {
+        tag: 'Pestaña 2 • Relaciones SM - PN',
+        title: '2. Relaciones Servicios-SM -PN',
+        caption: 'Pestaña 2: vSistemaPatron, Resiliencia y Matriz entre Direcciones.',
+        desc: 'Explora la red maestro de 140 Sistemas y 44 Patrones Nacionales en relación Muchos a Muchos (225 enlaces). Permite evaluar la resiliencia operativa y las transferencias de soporte entre direcciones.',
+        benefits: [
+          'Sistemas Multi-Patrón: identifica equipos con respaldo de ≥2 PNs ante contingencias.',
+          'Matriz Inter-Dirección: mapa de calor con las transferencias tecnológicas transversales.',
+          '4 Vistas especializadas: por Sistema, por Patrón Nacional, Matriz o Catálogo M-M.'
+        ],
+        cursorTargets: [
+          { x: 80, y: 25, click: true },
+          { x: 50, y: 65, click: false }
+        ]
+      },
+      {
+        tag: 'Pestaña 3 • Sectores',
+        title: '3. Sectores Atendidos',
+        caption: 'Pestaña 3: Impacto Socioeconómico & Ejes Nacionales.',
+        desc: 'Clasificación de los servicios por Ejes Nacionales (Bienestar, Comercio, Competitividad Industrial) y ranking de sectores económicos beneficiados.',
+        benefits: [
+          'Alineación estratégica: Eje I (Salud y Ambiente), Eje II (Comercio Exterior) y Eje III (Industria).',
+          'Ranking de sectores económicos de mayor impacto: Automotriz, Salud, Alimentos, etc.',
+          'Detección de servicios entregados pendientes de vinculación sectorial.'
+        ],
+        cursorTargets: [
+          { x: 40, y: 30, click: true },
+          { x: 60, y: 60, click: false }
+        ]
+      },
+      {
+        tag: 'Pestaña 4 • Gobierno',
+        title: '4. Gestión de Asignaciones',
+        caption: 'Pestaña 4: Gobierno y Auditoría del Catálogo de 5,676 Servicios.',
+        desc: 'Herramienta para Directores de División y Responsables Técnicos. Permite verificar las claves de servicio por División, Laboratorio, Sistema o PN, con estados claros.',
+        benefits: [
+          'Estados directos: SM + PN (🟢), SM o PN (🟡) y Sin Asignar (🔴).',
+          'Filtros útiles por Responsable de Sistema, Patrón Nacional y Laboratorio.',
+          'Buscador universal con ventana de auditoría técnica y simulación de asignación.'
+        ],
+        cursorTargets: [
+          { x: 75, y: 25, click: true },
+          { x: 50, y: 65, click: false }
+        ]
+      },
+      {
+        tag: 'Pestaña 5 • Detalle',
+        title: '5. Auditoría Transaccional',
+        caption: 'Pestaña 5: Trazabilidad granular registro por registro en segundos.',
+        desc: 'Búsqueda instantánea de cualquier folio CIS para verificar qué sistema ejecutó la calibración y qué Patrón Nacional garantiza su trazabilidad legal y técnica.',
+        benefits: [
+          'Respuesta inmediata ante auditorías técnicas o consultas de clientes.',
+          'Trazabilidad comprobable 1 a 1 para acreditación ISO 17025.',
+          'Exportación rápida de registros auditados a hojas de cálculo CSV.'
+        ],
+        cursorTargets: [
+          { x: 45, y: 25, click: true },
+          { x: 50, y: 65, click: false }
+        ]
+      },
+      {
+        tag: 'Control • Tiempo Real',
+        title: '6. Sincronización en Vivo (Hora UTC-6)',
+        caption: 'Píldora flotante persistente con hora oficial del Centro de México.',
+        desc: 'Mantenga siempre visible el estado de la base de datos institucional con indicación de hora exacta (UTC-6) y fuerce actualizaciones directas desde cualquier nivel de desplazamiento.',
+        benefits: [
+          'Acceso inmediato al botón de sincronización al hacer scroll.',
+          'Garantía de consultar datos frescos con indicación de hora oficial (UTC-6).',
+          'Soporte completo de modo Claro y Oscuro para proyección ejecutiva.'
+        ],
+        cursorTargets: [
+          { x: 75, y: 75, click: true }
+        ]
+      }
+    ];
+
+    let currentIdx = 0;
+    let isPlaying = true;
+    let speed = 1.0;
+    let progress = 0;
+    let intervalTimer = null;
+
+    // Elementos DOM
+    const chaptersBar = document.getElementById('chaptersBar');
+    const stageCaption = document.getElementById('stageCaption');
+    const sceneTag = document.getElementById('sceneTag');
+    const sceneTitle = document.getElementById('sceneTitle');
+    const sceneDesc = document.getElementById('sceneDesc');
+    const benefitsList = document.getElementById('benefitsList');
+    const timeIndicator = document.getElementById('timeIndicator');
+    const btnPlayPause = document.getElementById('btnPlayPause');
+    const btnNext = document.getElementById('btnNext');
+    const btnPrev = document.getElementById('btnPrev');
+    const btnRestart = document.getElementById('btnRestart');
+    const spd1 = document.getElementById('spd1');
+    const spd15 = document.getElementById('spd15');
+    const cursor = document.getElementById('virtualCursor');
+    const ripple = document.getElementById('clickRipple');
+
+    // Inicializar Barra de Capítulos
+    function renderChapters() {
+      chaptersBar.innerHTML = '';
+      SCENES.forEach((sc, i) => {
+        const tab = document.createElement('div');
+        tab.className = `chapter-tab ${i === currentIdx ? 'active' : ''}`;
+        tab.innerHTML = `
+          <div class="chapter-progress-track">
+            <div class="chapter-progress-fill" id="prog-${i}"></div>
+          </div>
+          <div class="chapter-info">
+            <strong>0${i+1}</strong> <span>${sc.tag}</span>
+          </div>
+        `;
+        tab.onclick = () => goToScene(i);
+        chaptersBar.appendChild(tab);
+      });
+    }
+
+    function updateSceneDisplay() {
+      const sc = SCENES[currentIdx];
+      
+      // Actualizar Textos
+      sceneTag.innerText = sc.tag;
+      sceneTitle.innerText = sc.title;
+      stageCaption.innerText = sc.caption;
+      sceneDesc.innerText = sc.desc;
+      timeIndicator.innerText = `Escena ${currentIdx + 1} de ${SCENES.length}`;
+
+      // Actualizar Beneficios
+      benefitsList.innerHTML = sc.benefits.map(b => `
+        <li><span class="benefit-check">✓</span> <span>${b}</span></li>
+      `).join('');
+
+      // Mostrar Maqueta Activa
+      for (let i = 0; i < SCENES.length; i++) {
+        const sim = document.getElementById(`sim-${i}`);
+        if (sim) {
+          sim.className = `sim-content ${i === currentIdx ? 'active' : ''}`;
+        }
+      }
+
+      // Actualizar pestañas de arriba
+      const tabs = chaptersBar.children;
+      for (let i = 0; i < tabs.length; i++) {
+        tabs[i].className = `chapter-tab ${i === currentIdx ? 'active' : ''} ${i < currentIdx ? 'completed' : ''}`;
+        const pFill = document.getElementById(`prog-${i}`);
+        if (pFill) {
+          pFill.style.width = i < currentIdx ? '100%' : i === currentIdx ? `${progress}%` : '0%';
+        }
+      }
+
+      // Animación de Cursor Virtual
+      animateCursor();
+    }
+
+    function animateCursor() {
+      const sc = SCENES[currentIdx];
+      const target = sc.cursorTargets[0] || { x: 50, y: 50, click: false };
+      
+      cursor.style.left = `${target.x}%`;
+      cursor.style.top = `${target.y}%`;
+
+      if (target.click) {
+        setTimeout(() => {
+          ripple.style.display = 'block';
+          setTimeout(() => { ripple.style.display = 'none'; }, 500);
+        }, 800);
+      }
+    }
+
+    function startTimer() {
+      if (intervalTimer) clearInterval(intervalTimer);
+      if (!isPlaying) return;
+
+      const step = 100 / (90 / speed); // ~9 segundos por escena
+      intervalTimer = setInterval(() => {
+        progress += step;
+        const curFill = document.getElementById(`prog-${currentIdx}`);
+        if (curFill) curFill.style.width = `${progress}%`;
+
+        // Efecto dinámico de cursor a mitad de escena
+        const sc = SCENES[currentIdx];
+        if (progress > 50 && sc.cursorTargets[1]) {
+          cursor.style.left = `${sc.cursorTargets[1].x}%`;
+          cursor.style.top = `${sc.cursorTargets[1].y}%`;
+        }
+
+        if (progress >= 100) {
+          if (currentIdx < SCENES.length - 1) {
+            goToScene(currentIdx + 1);
+          } else {
+            isPlaying = false;
+            btnPlayPause.innerText = '▶';
+            clearInterval(intervalTimer);
+          }
+        }
+      }, 100);
+    }
+
+    function goToScene(idx) {
+      currentIdx = idx;
+      progress = 0;
+      updateSceneDisplay();
+      if (isPlaying) startTimer();
+    }
+
+    // Controles
+    btnPlayPause.onclick = () => {
+      isPlaying = !isPlaying;
+      btnPlayPause.innerText = isPlaying ? '❚❚' : '▶';
+      if (isPlaying) startTimer();
+      else clearInterval(intervalTimer);
+    };
+
+    btnNext.onclick = () => {
+      goToScene(currentIdx < SCENES.length - 1 ? currentIdx + 1 : 0);
+    };
+
+    btnPrev.onclick = () => {
+      goToScene(currentIdx > 0 ? currentIdx - 1 : SCENES.length - 1);
+    };
+
+    btnRestart.onclick = () => {
+      isPlaying = true;
+      btnPlayPause.innerText = '❚❚';
+      goToScene(0);
+    };
+
+    spd1.onclick = () => {
+      speed = 1.0;
+      spd1.className = 'speed-btn active';
+      spd15.className = 'speed-btn';
+    };
+
+    spd15.onclick = () => {
+      speed = 1.5;
+      spd15.className = 'speed-btn active';
+      spd1.className = 'speed-btn';
+    };
+
+    // Atajos de teclado
+    window.addEventListener('keydown', (e) => {
+      if (e.key === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        btnPlayPause.click();
+      } else if (e.key === 'ArrowRight') {
+        btnNext.click();
+      } else if (e.key === 'ArrowLeft') {
+        btnPrev.click();
+      }
+    });
+
+    // Iniciar
+    renderChapters();
+    updateSceneDisplay();
+    startTimer();
+  </script>
+</body>
+</html>

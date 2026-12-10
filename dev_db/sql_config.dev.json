@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "server": "sqlserver-dev,1433",
+  "database": "SCS_NP",
+  "schema": "SCSAdmin",
+  "view_servicios": "vServicios700v2",
+  "view_sistemas_patron": "vServicioSistemaPatron",
+  "view_servicio_sector": "vServicioSector",
+  "trusted_connection": false,
+  "username": "sa",
+  "password": "CenamDev_Password2026!",
+  "driver": "ODBC Driver 18 for SQL Server"
+}

@@ -1,0 +1,22 @@
+services:
+  cenam-dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cenam-dashboard-gerencial
+    restart: unless-stopped
+    ports:
+      # Puerto exterior 8088 (independiente del primer dashboard que usa 8087):
+      - "8088:5000"
+      # Si prefieres entrar directamente sin escribir el puerto (puerto 80 estándar HTTP),
+      # puedes cambiar la línea anterior por:
+      # - "8086:5000"
+    volumes:
+      # Montar archivo de configuración SQL para poder editarlo desde afuera sin reconstruir la imagen
+      - ./backend/sql_config.json:/app/backend/sql_config.json
+    environment:
+      - PORT=5000
+      - PYTHONUNBUFFERED=1
+    extra_hosts:
+      # Mapeo directo de cnmsql2 a su IP de red CENAM para asegurar resolución dentro de Linux/Docker
+      - "cnmsql2:172.16.100.80"

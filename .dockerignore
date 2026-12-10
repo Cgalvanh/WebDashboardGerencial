@@ -1,0 +1,14 @@
+**/.venv
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.git
+**/.vscode
+**/.idea
+frontend/src
+frontend/public
+frontend/node_modules
+frontend/package-lock.json
+*.log
+scratch/
