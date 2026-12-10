@@ -182,38 +182,12 @@ def parse_estrategia_excel(file_source=DEFAULT_EXCEL_PATH):
                 'fecha_fin': None
             })
 
-    # 7. Hoja1 (Proyección financiera 2026-2029)
-    proyeccion = []
-    if 'Hoja1' in wb.sheetnames:
-        ws = wb['Hoja1']
-        for r in range(3, ws.max_row + 1):
-            anio = _parse_int(ws.cell(r, 1).value)
-            if anio is None:
-                continue
-            sm = _parse_float(ws.cell(r, 2).value)
-            st = _parse_float(ws.cell(r, 3).value)
-            inf = _parse_float(ws.cell(r, 4).value)
-            subtotal = _parse_float(ws.cell(r, 5).value)
-            iva = _parse_float(ws.cell(r, 6).value)
-            total = _parse_float(ws.cell(r, 7).value)
-            for rubro, monto in [('SM', sm), ('ST', st), ('Inf', inf)]:
-                proyeccion.append({
-                    'codigo_cartera': '2610K2H0001',
-                    'anio': anio,
-                    'rubro': rubro,
-                    'monto': round(monto, 2),
-                    'subtotal_anual': round(subtotal, 2),
-                    'iva_anual': round(iva, 2),
-                    'total_anual': round(total, 2)
-                })
-
     return {
         'cartera': cartera,
         'lineas_trabajo': lineas_trabajo,
         'proyectos': proyectos,
         'rel_lt_p': rel_lt_p,
         'convenios': convenios,
-        'proyeccion': proyeccion,
         'warnings': warnings
     }
 
@@ -289,21 +263,6 @@ def sync_estrategia_to_sql(conn, parsed_data, schema='Estrategia'):
             cv['consecutivo'], cv['folio'], cv['tipo'], cv['institucion'], cv['estatus'], cv['fecha_inicio'], cv['fecha_fin']
         ))
 
-    # 6. Proyección financiera
-    for pr in parsed_data['proyeccion']:
-        cursor.execute(f"""
-            MERGE [{schema}].[tfProyeccionInversion] AS tgt
-            USING (SELECT ? AS CodigoCartera, ? AS Anio, ? AS Rubro) AS src
-            ON tgt.CodigoCartera = src.CodigoCartera AND tgt.Anio = src.Anio AND tgt.Rubro = src.Rubro
-            WHEN MATCHED THEN UPDATE SET Monto = ?, SubtotalAnual = ?, IVAAnual = ?, TotalAnual = ?
-            WHEN NOT MATCHED THEN INSERT (CodigoCartera, Anio, Rubro, Monto, SubtotalAnual, IVAAnual, TotalAnual)
-                VALUES (?, ?, ?, ?, ?, ?, ?);
-        """, (
-            pr['codigo_cartera'], pr['anio'], pr['rubro'],
-            pr['monto'], pr['subtotal_anual'], pr['iva_anual'], pr['total_anual'],
-            pr['codigo_cartera'], pr['anio'], pr['rubro'], pr['monto'], pr['subtotal_anual'], pr['iva_anual'], pr['total_anual']
-        ))
-
     conn.commit()
     return {
         'lineas_trabajo': len(parsed_data['lineas_trabajo']),
@@ -311,7 +270,6 @@ def sync_estrategia_to_sql(conn, parsed_data, schema='Estrategia'):
         'relaciones_lt_p': len(parsed_data['rel_lt_p']),
         'cartera_equipos': len(parsed_data['cartera']),
         'convenios': len(parsed_data['convenios']),
-        'proyeccion_filas': len(parsed_data['proyeccion']),
         'warnings': parsed_data['warnings']
     }
 

@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Compass, FolderKanban, Cpu, FileCheck2, Upload, Download,
-  Search, CheckCircle2, AlertTriangle, Plus, X, Save, Sparkles
+  Search, X, Save, Sparkles
 } from 'lucide-react';
-import { Bar } from 'react-chartjs-2';
-import '../utils/chartSetup';
 
 const ACCION_LABELS = {
   SIN_CLASIFICAR: { label: 'Sin clasificar', color: '#94a3b8', bg: 'rgba(148,163,184,0.15)' },
@@ -193,16 +191,6 @@ export default function TabEstrategiaGestion({ apiBase }) {
   });
 
   const kpis = resumen?.kpis || {};
-  const proyAnual = resumen?.proyeccion_anual || [];
-
-  const chartData = {
-    labels: proyAnual.map(a => String(a.anio)),
-    datasets: [
-      { label: 'SM (Sistemas de Medición)', data: proyAnual.map(a => a.SM / 1e6), backgroundColor: '#3b82f6' },
-      { label: 'Inf. (Infraestructura)', data: proyAnual.map(a => a.Inf / 1e6), backgroundColor: '#10b981' },
-      { label: 'ST (Servicios Tecnológicos)', data: proyAnual.map(a => a.ST / 1e6), backgroundColor: '#f59e0b' }
-    ]
-  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -285,11 +273,13 @@ export default function TabEstrategiaGestion({ apiBase }) {
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '16px' }}>
             <div className="glass-card" style={{ padding: '16px' }}>
-              <div style={{ fontSize: '0.78rem', opacity: 0.75 }}>Inversión Proyectada (2026–2029)</div>
+              <div style={{ fontSize: '0.78rem', opacity: 0.75 }}>Cartera de Inversión (2610K2H0001)</div>
               <div style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '4px' }}>
-                ${((kpis.inversion_total || 0) / 1e6).toFixed(2)} MDP
+                {kpis.total_cartera || 0} Sistemas
               </div>
-              <div style={{ fontSize: '0.75rem', opacity: 0.7 }}>{kpis.total_cartera || 0} sistemas en cartera</div>
+              <div style={{ fontSize: '0.75rem', opacity: 0.7 }}>
+                Sin clasificar: {kpis.cartera_por_accion?.SIN_CLASIFICAR || 0}
+              </div>
             </div>
             <div className="glass-card" style={{ padding: '16px' }}>
               <div style={{ fontSize: '0.78rem', opacity: 0.75 }}>Líneas de Trabajo & Proyectos</div>
@@ -319,13 +309,6 @@ export default function TabEstrategiaGestion({ apiBase }) {
                 {kpis.convenios_vigentes || 0} Vigentes
               </div>
               <div style={{ fontSize: '0.75rem', opacity: 0.7 }}>{kpis.convenios_en_proceso || 0} en proceso</div>
-            </div>
-          </div>
-
-          <div className="glass-card" style={{ padding: '20px' }}>
-            <h3 style={{ margin: '0 0 12px 0', fontSize: '1rem' }}>Proyección Financiera 2026–2029 (Millones de Pesos MXN)</h3>
-            <div style={{ height: '260px' }}>
-              <Bar data={chartData} options={{ responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true } } }} />
             </div>
           </div>
 

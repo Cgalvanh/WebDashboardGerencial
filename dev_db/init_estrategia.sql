@@ -93,19 +93,9 @@ BEGIN
 END
 GO
 
-IF OBJECT_ID('[Estrategia].[tfProyeccionInversion]', 'U') IS NULL
+IF OBJECT_ID('[Estrategia].[tfProyeccionInversion]', 'U') IS NOT NULL
 BEGIN
-    CREATE TABLE [Estrategia].[tfProyeccionInversion] (
-        [IdProyeccion] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-        [CodigoCartera] NVARCHAR(50) NOT NULL DEFAULT '2610K2H0001',
-        [Anio] INT NOT NULL,
-        [Rubro] NVARCHAR(20) NOT NULL,
-        [Monto] DECIMAL(18,2) NOT NULL DEFAULT 0,
-        [SubtotalAnual] DECIMAL(18,2) NULL,
-        [IVAAnual] DECIMAL(18,2) NULL,
-        [TotalAnual] DECIMAL(18,2) NULL,
-        CONSTRAINT UQ_Estrategia_Proy_Anio_Rubro UNIQUE ([CodigoCartera], [Anio], [Rubro])
-    );
+    DROP TABLE [Estrategia].[tfProyeccionInversion];
 END
 GO
 

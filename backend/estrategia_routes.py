@@ -98,26 +98,6 @@ def create_estrategia_blueprint(dm, sql_conn):
             """)
             conv_stats = {r[0]: int(r[1]) for r in cursor.fetchall()}
 
-            # Proyección financiera
-            cursor.execute(f"""
-                SELECT Anio, Rubro, Monto, SubtotalAnual, IVAAnual, TotalAnual
-                FROM [{est_schema}].[tfProyeccionInversion]
-                ORDER BY Anio, Rubro
-            """)
-            proy_map = collections.defaultdict(lambda: {'anio': 0, 'SM': 0.0, 'ST': 0.0, 'Inf': 0.0, 'subtotal': 0.0, 'iva': 0.0, 'total': 0.0})
-            for anio, rubro, monto, sub, iva, tot in cursor.fetchall():
-                a = int(anio)
-                proy_map[a]['anio'] = a
-                proy_map[a][rubro] = float(monto or 0)
-                if sub is not None:
-                    proy_map[a]['subtotal'] = float(sub)
-                if iva is not None:
-                    proy_map[a]['iva'] = float(iva)
-                if tot is not None:
-                    proy_map[a]['total'] = float(tot)
-            proyeccion_anual = [proy_map[a] for a in sorted(proy_map.keys())]
-            inversion_total = round(sum(x['total'] for x in proyeccion_anual), 2)
-
             # Líneas de trabajo + cruce con SM y demanda real en SCSAdmin
             cursor.execute(f"""
                 SELECT
@@ -188,10 +168,8 @@ def create_estrategia_blueprint(dm, sql_conn):
                     'cartera_por_accion': cartera_acc,
                     'nuevos_sm_sin_pn': nuevos_sm_sin_pn,
                     'convenios_vigentes': conv_stats.get('VIGENTE', 0),
-                    'convenios_en_proceso': conv_stats.get('EN_PROCESO', 0),
-                    'inversion_total': inversion_total
+                    'convenios_en_proceso': conv_stats.get('EN_PROCESO', 0)
                 },
-                'proyeccion_anual': proyeccion_anual,
                 'lineas_trabajo': lineas_trabajo
             })
         except Exception as e:
