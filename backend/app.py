@@ -12,6 +12,7 @@ if BASE_DIR not in sys.path:
 
 from data_manager import DataManager
 from sql_connector import SQLServerConnector
+from auth import create_auth_blueprint, is_request_authenticated
 
 FRONTEND_DIST = os.path.abspath(os.path.join(BASE_DIR, '../frontend/dist'))
 
@@ -53,11 +54,20 @@ def registrar_evento_navegacion(ip, metodo, ruta, status, duracion_ms, user_agen
         print(f"[!] Error escribiendo bitácora: {ex}")
 
 app = Flask(__name__, static_folder=FRONTEND_DIST, static_url_path='')
-CORS(app)
+CORS(app, supports_credentials=True)
+app.register_blueprint(create_auth_blueprint())
 
 @app.before_request
 def antes_de_solicitud():
     request._start_time = time.time()
+    if request.method == 'OPTIONS':
+        return None
+    # Permitir endpoints de autenticación y archivos estáticos del SPA
+    if request.path.startswith('/api/auth/'):
+        return None
+    if request.path.startswith('/api/') or request.path in ('/tour', '/recorrido'):
+        if not is_request_authenticated():
+            return jsonify({'error': 'No autorizado. Inicie sesión con su clave de acceso.'}), 401
 
 @app.after_request
 def despues_de_solicitud(response):

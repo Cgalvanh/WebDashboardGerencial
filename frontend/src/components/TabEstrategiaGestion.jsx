@@ -47,6 +47,10 @@ export default function TabEstrategiaGestion({ apiBase }) {
   const [carPatronesIds, setCarPatronesIds] = useState([]);
   const [carObs, setCarObs] = useState('');
 
+  // Editor de Convenio
+  const [editingConvenio, setEditingConvenio] = useState(null);
+  const [convProyectosIds, setConvProyectosIds] = useState([]);
+
   // Importación Excel
   const [importWarnings, setImportWarnings] = useState([]);
 
@@ -149,6 +153,48 @@ export default function TabEstrategiaGestion({ apiBase }) {
     }
   };
 
+  const openConvenioEditor = (c) => {
+    setEditingConvenio(c);
+    setConvProyectosIds((c.proyectos || []).map(p => p.id_proyecto));
+  };
+
+  const saveConvenioRelaciones = async () => {
+    if (!editingConvenio) return;
+    try {
+      const res = await fetch(`${apiBase}/estrategia/convenio/${editingConvenio.id_convenio}/relaciones`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ proyectos_ids: convProyectosIds })
+      });
+      if (res.ok) {
+        setEditingConvenio(null);
+        showToast('Proyectos vinculados al convenio');
+        fetchAll();
+      }
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const handleSyncDefaultExcel = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${apiBase}/estrategia/importar-excel`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        setImportWarnings(data.stats?.warnings || []);
+        showToast(`Excel base sincronizado: ${data.stats?.proyectos || 0} proyectos, ${data.stats?.cartera_equipos || 0} equipos.`);
+        fetchAll();
+      } else {
+        setError(data.error || 'Error sincronizando Excel base');
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleUploadExcel = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -225,7 +271,18 @@ export default function TabEstrategiaGestion({ apiBase }) {
           })}
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={handleSyncDefaultExcel}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px',
+              padding: '7px 12px', borderRadius: '8px', border: '1px solid var(--border-color)',
+              background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600
+            }}
+          >
+            Sincronizar Excel base
+          </button>
           <label style={{
             display: 'inline-flex', alignItems: 'center', gap: '6px',
             padding: '7px 12px', borderRadius: '8px', border: '1px solid var(--border-color)',
@@ -514,6 +571,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
                 <th style={{ padding: '8px' }}>Estatus</th>
                 <th style={{ padding: '8px' }}>Inicio</th>
                 <th style={{ padding: '8px' }}>Fin</th>
+                <th style={{ padding: '8px' }}>Proyectos vinculados</th>
+                <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>
               </tr>
             </thead>
             <tbody>
@@ -533,6 +592,16 @@ export default function TabEstrategiaGestion({ apiBase }) {
                   </td>
                   <td style={{ padding: '8px' }}>{c.fecha_inicio || '—'}</td>
                   <td style={{ padding: '8px' }}>{c.fecha_fin || '—'}</td>
+                  <td style={{ padding: '8px', fontSize: '0.76rem' }}>
+                    {(c.proyectos || []).length === 0 ? <span style={{ opacity: 0.5 }}>0 proyectos</span> : c.proyectos.map((pr, idx) => (
+                      <div key={idx}>&bull; P{pr.consecutivo}: {pr.nombre.slice(0, 45)}</div>
+                    ))}
+                  </td>
+                  <td style={{ padding: '8px', textAlign: 'right' }}>
+                    <button type="button" onClick={() => openConvenioEditor(c)} style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid var(--border-color)', cursor: 'pointer', fontSize: '0.78rem' }}>
+                      Ligar Proyectos
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -565,6 +634,20 @@ export default function TabEstrategiaGestion({ apiBase }) {
               >
                 {catalogos.sistemas_maestros.map(s => (
                   <option key={s.id} value={s.id}>{s.clave} - {s.descripcion}</option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ marginBottom: '14px' }}>
+              <strong style={{ fontSize: '0.84rem' }}>Sistemas de Cartera 2610K2H0001 (Ctrl+Click para múltiples):</strong>
+              <select
+                multiple
+                value={editCarteraIds.map(String)}
+                onChange={e => setEditCarteraIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
+                style={{ width: '100%', height: '100px', marginTop: '6px', padding: '6px', borderRadius: '8px' }}
+              >
+                {catalogos.cartera.map(c => (
+                  <option key={c.id} value={c.id}>{c.consecutivo}. {c.nombre} [{c.tipo_accion}]</option>
                 ))}
               </select>
             </div>
@@ -647,6 +730,39 @@ export default function TabEstrategiaGestion({ apiBase }) {
               <button type="button" onClick={() => setEditingCartera(null)} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', cursor: 'pointer' }}>Cancelar</button>
               <button type="button" onClick={saveCarteraClasificacion} style={{ padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-primary)', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <Save size={15} /> Guardar Clasificación
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL EDITOR DE CONVENIO */}
+      {editingConvenio && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
+          <div className="glass-card" style={{ width: '100%', maxWidth: '640px', maxHeight: '85vh', overflowY: 'auto', padding: '24px', background: 'var(--bg-card)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Convenio {editingConvenio.folio}</h3>
+              <button type="button" onClick={() => setEditingConvenio(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
+            </div>
+            <p style={{ fontSize: '0.84rem', opacity: 0.85, marginTop: 0 }}>{editingConvenio.institucion}</p>
+
+            <div style={{ marginBottom: '14px' }}>
+              <strong style={{ fontSize: '0.84rem' }}>Proyectos vinculados (Ctrl+Click para múltiples):</strong>
+              <select
+                multiple
+                value={convProyectosIds.map(String)}
+                onChange={e => setConvProyectosIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
+                style={{ width: '100%', height: '180px', marginTop: '6px', padding: '6px', borderRadius: '8px' }}
+              >
+                {(proyectosData.proyectos || []).map(p => (
+                  <option key={p.id_proyecto} value={p.id_proyecto}>{p.consecutivo}. {p.nombre}</option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button type="button" onClick={() => setEditingConvenio(null)} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', cursor: 'pointer' }}>Cancelar</button>
+              <button type="button" onClick={saveConvenioRelaciones} style={{ padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-primary)', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Save size={15} /> Guardar Vínculos
               </button>
             </div>
           </div>

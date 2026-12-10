@@ -15,6 +15,7 @@ import TabInfraestructuraMM from './components/TabInfraestructuraMM';
 import TabSectoresAtendidos from './components/TabSectoresAtendidos';
 import TabGestionAsignaciones from './components/TabGestionAsignaciones';
 import TabEstrategiaGestion from './components/TabEstrategiaGestion';
+import LoginGate from './components/LoginGate';
 import ExecutiveTourModal from './components/ExecutiveTourModal';
 import UpdatingStatusBanner from './components/UpdatingStatusBanner';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -24,6 +25,11 @@ const API_BASE = window.location.port === '5173'
   : '/api';
 
 export default function App() {
+  // Autenticación por clave
+  const [authChecked, setAuthChecked] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authToken, setAuthToken] = useState(() => sessionStorage.getItem('cenam_auth_token') || '');
+
   // Tema Institucional SCS-AT (Claro por defecto)
   const [theme, setTheme] = useState('light');
 
@@ -72,8 +78,73 @@ export default function App() {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   };
 
+  // Interceptor global de fetch para adjuntar token de sesión y detectar 401
+  useEffect(() => {
+    const origFetch = window.fetch;
+    window.fetch = async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : (input?.url || '');
+      if (url.includes('/api/')) {
+        const headers = new Headers(init.headers || {});
+        if (authToken && !headers.has('Authorization')) {
+          headers.set('Authorization', `Bearer ${authToken}`);
+        }
+        init = { ...init, headers, credentials: 'include' };
+      }
+      const res = await origFetch(input, init);
+      if (res.status === 401 && url.includes('/api/') && !url.includes('/api/auth/')) {
+        sessionStorage.removeItem('cenam_auth_token');
+        setAuthToken('');
+        setIsAuthenticated(false);
+      }
+      return res;
+    };
+    return () => {
+      window.fetch = origFetch;
+    };
+  }, [authToken]);
+
+  // Verificar sesión al iniciar
+  useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        const headers = authToken ? { Authorization: `Bearer ${authToken}` } : {};
+        const res = await fetch(`${API_BASE}/auth/status`, { credentials: 'include', headers });
+        if (res.ok) {
+          const data = await res.json();
+          setIsAuthenticated(Boolean(data.authenticated));
+        } else {
+          setIsAuthenticated(false);
+        }
+      } catch {
+        setIsAuthenticated(false);
+      } finally {
+        setAuthChecked(true);
+      }
+    };
+    checkAuth();
+  }, [authToken]);
+
+  const handleLoginSuccess = (token) => {
+    if (token) {
+      sessionStorage.setItem('cenam_auth_token', token);
+      setAuthToken(token);
+    }
+    setIsAuthenticated(true);
+    setAuthChecked(true);
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'include' });
+    } catch {}
+    sessionStorage.removeItem('cenam_auth_token');
+    setAuthToken('');
+    setIsAuthenticated(false);
+  };
+
   // Telemetría no visible de navegación y permanencia para la bitácora del servidor
   useEffect(() => {
+    if (!isAuthenticated) return;
     const startTime = Date.now();
     const sendTelemetry = (accion) => {
       const segundos = Math.round((Date.now() - startTime) / 1000);
@@ -97,10 +168,11 @@ export default function App() {
     }, 60000);
 
     return () => clearInterval(timer);
-  }, [activeTab]);
+  }, [activeTab, isAuthenticated]);
 
   // Cargar Catálogos Iniciales y Estado SQL
   useEffect(() => {
+    if (!isAuthenticated) return;
     const fetchInit = async () => {
       try {
         const [filtrosRes, sqlRes] = await Promise.all([
@@ -121,7 +193,7 @@ export default function App() {
       }
     };
     fetchInit();
-  }, []);
+  }, [isAuthenticated]);
 
   // Forzar recarga en caliente directa desde SQL Server
   const handleReloadFromDb = async () => {
@@ -202,8 +274,9 @@ export default function App() {
 
   // Disparar carga de dashboard cuando cambien filtros globales
   useEffect(() => {
+    if (!isAuthenticated) return;
     loadDashboardData();
-  }, [loadDashboardData]);
+  }, [loadDashboardData, isAuthenticated]);
 
   // Cargar datos de la tabla detallada (paginación y búsqueda local)
   const loadDetalleData = useCallback(async () => {
@@ -225,8 +298,9 @@ export default function App() {
   }, [buildQueryParams, tablePage, tableSearch, tableCategoria, tableCamino]);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     loadDetalleData();
-  }, [loadDetalleData]);
+  }, [loadDetalleData, isAuthenticated]);
 
   // Handlers para División
   const handleToggleDivision = (div) => {
@@ -332,6 +406,18 @@ export default function App() {
     }
   };
 
+  if (!authChecked) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        Verificando sesión...
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <LoginGate apiBase={API_BASE} onLoginSuccess={handleLoginSuccess} />;
+  }
+
   return (
     <div className="app-container">
       {/* 1. Header & Navegación */}
@@ -342,6 +428,7 @@ export default function App() {
         loading={loading}
         lastUpdated={lastUpdated}
         onOpenTour={() => setIsTourOpen(true)}
+        onLogout={handleLogout}
       />
 
       {/* Indicador Visual Ejecutivo de Actualización de Datos en Tiempo Real */}

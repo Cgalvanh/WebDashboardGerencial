@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sun, Moon, Layers, RefreshCw, CheckCircle, ChevronRight, CalendarCheck, Clapperboard } from 'lucide-react';
+import { Sun, Moon, Layers, RefreshCw, CheckCircle, ChevronRight, CalendarCheck, Clapperboard, LogOut } from 'lucide-react';
 
 export default function Navbar({ 
   theme, 
@@ -7,7 +7,8 @@ export default function Navbar({
   onRefresh, 
   loading,
   lastUpdated,
-  onOpenTour
+  onOpenTour,
+  onLogout
 }) {
   // Formatear hora de última sincronización asegurando indicación UTC-6
   const formatTimeUtc6 = (dtStr) => {
@@ -104,6 +105,17 @@ export default function Navbar({
         >
           {theme === 'dark' ? <Sun size={17} color="#f59e0b" /> : <Moon size={17} color="#1e40af" />}
         </button>
+
+        {onLogout && (
+          <button
+            onClick={onLogout}
+            className="btn-outline-secondary"
+            style={{ width: '36px', height: '36px', padding: 0, justifyContent: 'center' }}
+            title="Cerrar sesión"
+          >
+            <LogOut size={16} />
+          </button>
+        )}
       </div>
     </header>
   );

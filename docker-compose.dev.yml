@@ -61,6 +61,7 @@ services:
     environment:
       - PORT=5000
       - PYTHONUNBUFFERED=1
+      - DASHBOARD_ACCESS_KEY=CENAM2026!
 
 volumes:
   sqlserver_dev_data:
