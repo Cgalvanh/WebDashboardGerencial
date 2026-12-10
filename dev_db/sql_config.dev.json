@@ -3,6 +3,7 @@
   "server": "sqlserver-dev,1433",
   "database": "SCS_NP",
   "schema": "SCSAdmin",
+  "schema_estrategia": "Estrategia",
   "view_servicios": "vServicios700v2",
   "view_sistemas_patron": "vServicioSistemaPatron",
   "view_servicio_sector": "vServicioSector",

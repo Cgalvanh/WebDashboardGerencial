@@ -31,12 +31,15 @@ services:
         condition: service_healthy
     volumes:
       - ./dev_db/init_scs_np.sql:/init/init_scs_np.sql:ro
+      - ./dev_db/init_estrategia.sql:/init/init_estrategia.sql:ro
     entrypoint:
       - /bin/bash
       - -c
       - |
-        echo "[*] Inicializando base de datos de prueba SCS_NP..."
+        echo "[*] Inicializando base de datos de prueba SCS_NP (SCSAdmin)..."
         /opt/mssql-tools18/bin/sqlcmd -S sqlserver-dev -U sa -P 'CenamDev_Password2026!' -C -i /init/init_scs_np.sql
+        echo "[*] Inicializando esquema independiente Estrategia..."
+        /opt/mssql-tools18/bin/sqlcmd -S sqlserver-dev -U sa -P 'CenamDev_Password2026!' -C -i /init/init_estrategia.sql
         echo "[*] Inicialización completada."
     restart: "no"
 
