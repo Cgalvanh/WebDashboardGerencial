@@ -14,6 +14,7 @@ import ExecutiveNavTabs from './components/ExecutiveNavTabs';
 import TabInfraestructuraMM from './components/TabInfraestructuraMM';
 import TabSectoresAtendidos from './components/TabSectoresAtendidos';
 import TabGestionAsignaciones from './components/TabGestionAsignaciones';
+import TabEstrategiaGestion from './components/TabEstrategiaGestion';
 import ExecutiveTourModal from './components/ExecutiveTourModal';
 import UpdatingStatusBanner from './components/UpdatingStatusBanner';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -380,7 +381,7 @@ export default function App() {
       />
 
       {/* 3. Barra de Filtros Globales (Visible para pestañas transaccionales y de infraestructura) */}
-      {activeTab !== 'asignaciones' && (
+      {activeTab !== 'asignaciones' && activeTab !== 'estrategia' && (
         <FilterBar
           options={filtrosOptions}
           selectedDivisions={selectedDivisions}
@@ -484,6 +485,13 @@ export default function App() {
                 caminoFiltro={tableCamino}
                 onChangeCamino={setTableCamino}
               />
+            </div>
+          )}
+
+          {/* PESTAÑA 6: ESTRATEGIA, CARTERA FIVE, LT/PROYECTOS Y GESTOR DE RELACIONES */}
+          {activeTab === 'estrategia' && (
+            <div className="tab-fade-in">
+              <TabEstrategiaGestion apiBase={API_BASE} />
             </div>
           )}
         </ErrorBoundary>

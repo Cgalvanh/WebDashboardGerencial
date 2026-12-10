@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart3, Network, FileSpreadsheet, Layers, ShieldAlert, RefreshCw } from 'lucide-react';
+import { BarChart3, Network, FileSpreadsheet, Layers, ShieldAlert, RefreshCw, Compass } from 'lucide-react';
 
 export default function ExecutiveNavTabs({
   activeTab,
@@ -159,6 +159,32 @@ export default function ExecutiveNavTabs({
             <div className="tab-desc">Transacciones entregadas & Trazabilidad por CIS</div>
           </div>
           {activeTab === 'auditoria' && loading && <div className="tab-sync-line" />}
+        </button>
+
+        {/* Pestaña 6: Estrategia, Cartera FIVE, LT/Proyectos y Convenios */}
+        <button
+          type="button"
+          onClick={() => onSelectTab('estrategia')}
+          className={`executive-tab-btn ${activeTab === 'estrategia' ? 'active' : ''} ${activeTab === 'estrategia' && loading ? 'is-syncing' : ''}`}
+          title="Cartera de inversión 2610K2H0001, Líneas de Trabajo, Proyectos, Convenios y Gestor de Relaciones"
+        >
+          <div className="tab-icon-box" style={{ background: 'rgba(139, 92, 246, 0.15)', color: '#8b5cf6' }}>
+            {activeTab === 'estrategia' && loading ? (
+              <RefreshCw size={18} className="spin-icon" />
+            ) : (
+              <Compass size={18} />
+            )}
+          </div>
+          <div className="tab-text-box">
+            <div className="tab-title">
+              <span>6. Estrategia & Cartera</span>
+              <span className="tab-badge-highlight" style={{ background: 'rgba(139, 92, 246, 0.2)', color: '#8b5cf6', border: '1px solid rgba(139, 92, 246, 0.4)' }}>
+                2026–2029
+              </span>
+            </div>
+            <div className="tab-desc">LT, Proyectos, Cartera FIVE, Convenios & Gestor</div>
+          </div>
+          {activeTab === 'estrategia' && loading && <div className="tab-sync-line" />}
         </button>
       </div>
     </div>
