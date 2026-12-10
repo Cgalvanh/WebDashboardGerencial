@@ -87,6 +87,9 @@ def serve_tour():
 dm = DataManager()
 sql_conn = SQLServerConnector()
 
+from estrategia_routes import create_estrategia_blueprint
+app.register_blueprint(create_estrategia_blueprint(dm, sql_conn))
+
 def parse_multi_param(param_name):
     """Extrae valores de parámetros admitiendo listas (?param=a&param=b) o comas (?param=a,b)."""
     values = []
