@@ -31,6 +31,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
   // Filtros de Cartera
   const [searchCartera, setSearchCartera] = useState('');
   const [filtroAccion, setFiltroAccion] = useState('TODAS');
+  const [expandedCarteraId, setExpandedCarteraId] = useState(null);
 
   // Editor de Proyecto
   const [editingProy, setEditingProy] = useState(null);
@@ -232,7 +233,13 @@ export default function TabEstrategiaGestion({ apiBase }) {
 
   const filteredCartera = (carteraData.cartera || []).filter((c) => {
     if (filtroAccion !== 'TODAS' && c.tipo_accion !== filtroAccion) return false;
-    if (searchCartera && !c.nombre_sistema.toLowerCase().includes(searchCartera.toLowerCase())) return false;
+    if (searchCartera) {
+      const q = searchCartera.toLowerCase();
+      const matchNombre = c.nombre_sistema.toLowerCase().includes(q);
+      const matchSr = (c.texto_sr || '').toLowerCase().includes(q);
+      const matchComp = (c.componentes || []).some(comp => comp.descripcion.toLowerCase().includes(q));
+      if (!matchNombre && !matchSr && !matchComp) return false;
+    }
     return true;
   });
 
@@ -516,40 +523,72 @@ export default function TabEstrategiaGestion({ apiBase }) {
               <tbody>
                 {filteredCartera.map(eq => {
                   const badge = ACCION_LABELS[eq.tipo_accion] || ACCION_LABELS.SIN_CLASIFICAR;
+                  const comps = eq.componentes || [];
+                  const isExpanded = expandedCarteraId === eq.id_equipo;
                   return (
-                    <tr key={eq.id_equipo} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                      <td style={{ padding: '8px', fontWeight: 600 }}>{eq.consecutivo}</td>
-                      <td style={{ padding: '8px', maxWidth: '340px' }}>{eq.nombre_sistema}</td>
-                      <td style={{ padding: '8px' }}>
-                        <span style={{ padding: '3px 8px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 600, color: badge.color, background: badge.bg }}>
-                          {badge.label}
-                        </span>
-                      </td>
-                      <td style={{ padding: '8px', fontSize: '0.76rem' }}>
-                        {eq.sistemas_vinculados.length > 0 ? (
-                          eq.sistemas_vinculados.map((s, i) => <div key={i}>&bull; {s.clave}: {s.nombre}</div>)
-                        ) : eq.sugerencias_sm.length > 0 ? (
-                          <div style={{ color: '#3b82f6' }}>
-                            <Sparkles size={12} style={{ marginRight: '4px' }} />
-                            Sugerencia: {eq.sugerencias_sm[0].descripcion}
-                          </div>
-                        ) : (
-                          <span style={{ opacity: 0.5 }}>{eq.tipo_accion === 'NUEVO_SM' ? 'No aplica (SM nuevo)' : 'Sin vínculo'}</span>
-                        )}
-                      </td>
-                      <td style={{ padding: '8px', fontSize: '0.76rem' }}>
-                        {eq.patrones_proyectados.length > 0
-                          ? eq.patrones_proyectados.map((p, i) => <div key={i}>&bull; {p.clave}</div>)
-                          : eq.tipo_accion === 'NUEVO_SM'
-                            ? <span style={{ color: '#f59e0b' }}>Pendiente de PN</span>
-                            : <span style={{ opacity: 0.5 }}>Heredado / N/A</span>}
-                      </td>
-                      <td style={{ padding: '8px', textAlign: 'right' }}>
-                        <button type="button" onClick={() => openCarteraEditor(eq)} style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid var(--border-color)', cursor: 'pointer', fontSize: '0.78rem' }}>
-                          Clasificar
-                        </button>
-                      </td>
-                    </tr>
+                    <React.Fragment key={eq.id_equipo}>
+                      <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+                        <td style={{ padding: '8px', fontWeight: 600 }}>{eq.consecutivo}</td>
+                        <td style={{ padding: '8px', maxWidth: '340px' }}>
+                          <div>{eq.nombre_sistema}</div>
+                          {comps.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedCarteraId(isExpanded ? null : eq.id_equipo)}
+                              style={{ marginTop: '4px', padding: '2px 8px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--accent-primary)', cursor: 'pointer', fontSize: '0.73rem', fontWeight: 600 }}
+                            >
+                              {isExpanded ? 'Ocultar' : 'Ver'} equipos ({comps.length})
+                            </button>
+                          )}
+                        </td>
+                        <td style={{ padding: '8px' }}>
+                          <span style={{ padding: '3px 8px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 600, color: badge.color, background: badge.bg }}>
+                            {badge.label}
+                          </span>
+                        </td>
+                        <td style={{ padding: '8px', fontSize: '0.76rem' }}>
+                          {eq.sistemas_vinculados.length > 0 ? (
+                            eq.sistemas_vinculados.map((s, i) => <div key={i}>&bull; {s.clave}: {s.nombre}</div>)
+                          ) : eq.texto_sr ? (
+                            <div style={{ opacity: 0.85 }}>
+                              <strong>Excel SR:</strong> {eq.texto_sr.split('\n')[0]}
+                              {eq.texto_sr.includes('\n') && <span> (+{eq.texto_sr.split('\n').length - 1} más)</span>}
+                            </div>
+                          ) : eq.sugerencias_sm.length > 0 ? (
+                            <div style={{ color: '#3b82f6' }}>
+                              <Sparkles size={12} style={{ marginRight: '4px' }} />
+                              Sugerencia: {eq.sugerencias_sm[0].descripcion}
+                            </div>
+                          ) : (
+                            <span style={{ opacity: 0.5 }}>{eq.tipo_accion === 'NUEVO_SM' ? 'No aplica (SM nuevo)' : 'Sin vínculo'}</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '8px', fontSize: '0.76rem' }}>
+                          {eq.patrones_proyectados.length > 0
+                            ? eq.patrones_proyectados.map((p, i) => <div key={i}>&bull; {p.clave}</div>)
+                            : eq.tipo_accion === 'NUEVO_SM'
+                              ? <span style={{ color: '#f59e0b' }}>Pendiente de PN</span>
+                              : <span style={{ opacity: 0.5 }}>Heredado / N/A</span>}
+                        </td>
+                        <td style={{ padding: '8px', textAlign: 'right' }}>
+                          <button type="button" onClick={() => openCarteraEditor(eq)} style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid var(--border-color)', cursor: 'pointer', fontSize: '0.78rem' }}>
+                            Clasificar
+                          </button>
+                        </td>
+                      </tr>
+                      {isExpanded && comps.length > 0 && (
+                        <tr style={{ background: 'rgba(148,163,184,0.08)', borderBottom: '1px solid var(--border-color)' }}>
+                          <td colSpan={6} style={{ padding: '10px 16px' }}>
+                            <strong style={{ fontSize: '0.78rem' }}>Desglose de componentes ({comps.length}):</strong>
+                            <ul style={{ margin: '6px 0 0 18px', fontSize: '0.77rem' }}>
+                              {comps.map((cp, idx) => (
+                                <li key={idx}><strong>{cp.cantidad}x</strong> {cp.descripcion}</li>
+                              ))}
+                            </ul>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>
@@ -685,6 +724,36 @@ export default function TabEstrategiaGestion({ apiBase }) {
               <button type="button" onClick={() => setEditingCartera(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
             </div>
             <p style={{ fontSize: '0.84rem', opacity: 0.85, marginTop: 0 }}>{editingCartera.nombre_sistema}</p>
+
+            {editingCartera.texto_sr && (
+              <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.25)', marginBottom: '12px', fontSize: '0.78rem' }}>
+                <strong>Referencia anotada en Excel (SR CENAM):</strong>
+                <ul style={{ margin: '4px 0 0 18px' }}>
+                  {editingCartera.texto_sr.split('\n').filter(Boolean).map((ln, idx) => <li key={idx}>{ln}</li>)}
+                </ul>
+              </div>
+            )}
+
+            {(editingCartera.sugerencias_sm || []).length > 0 && (
+              <div style={{ marginBottom: '12px', fontSize: '0.78rem' }}>
+                <strong>Sugerencias rápidas en catálogo actual:</strong>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px' }}>
+                  {editingCartera.sugerencias_sm.map(sg => (
+                    <button
+                      key={sg.id}
+                      type="button"
+                      onClick={() => {
+                        if (carAccion === 'SIN_CLASIFICAR' || carAccion === 'NUEVO_SM') setCarAccion('MEJORA_SM');
+                        setCarSistemasIds(prev => prev.includes(sg.id) ? prev : [...prev, sg.id]);
+                      }}
+                      style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid rgba(59,130,246,0.4)', background: 'rgba(59,130,246,0.1)', color: '#3b82f6', cursor: 'pointer', fontSize: '0.74rem' }}
+                    >
+                      + {sg.clave} {sg.descripcion}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div style={{ marginBottom: '14px' }}>
               <strong style={{ fontSize: '0.84rem' }}>Vertiente respecto a Sistemas de Medición actuales:</strong>

@@ -6,9 +6,6 @@
 **/.git
 **/.vscode
 **/.idea
-frontend/src
-frontend/public
-frontend/node_modules
-frontend/package-lock.json
+frontend/dist
 *.log
 scratch/

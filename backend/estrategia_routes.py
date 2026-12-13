@@ -32,11 +32,13 @@ def create_estrategia_blueprint(dm, sql_conn):
         return pyodbc.connect(sql_conn.get_connection_string(), timeout=10)
 
     def ensure_seeded(conn, est_schema):
-        """Si las tablas de Estrategia están vacías y existe el Excel base, realiza la carga inicial."""
+        """Si las tablas de Estrategia están vacías (o sin componentes v2) y existe el Excel base, sincroniza."""
         cursor = conn.cursor()
         cursor.execute(f"SELECT COUNT(*) FROM [{est_schema}].[tcLineasTrabajo]")
         count_lt = cursor.fetchone()[0]
-        if count_lt == 0:
+        cursor.execute(f"SELECT COUNT(*) FROM [{est_schema}].[tcCarteraComponentes]")
+        count_comp = cursor.fetchone()[0]
+        if count_lt == 0 or count_comp == 0:
             import os
             if os.path.exists(DEFAULT_EXCEL_PATH):
                 parsed = parse_estrategia_excel(DEFAULT_EXCEL_PATH)
@@ -299,25 +301,40 @@ def create_estrategia_blueprint(dm, sql_conn):
             cursor = conn.cursor()
 
             cursor.execute(f"""
-                SELECT IdEquipoCartera, CodigoCartera, Consecutivo, NombreSistema, TipoAccionSM, Observaciones
+                SELECT IdEquipoCartera, CodigoCartera, Consecutivo, NombreSistema, ISNULL(TextoSR_Excel, ''), TipoAccionSM, Observaciones
                 FROM [{est_schema}].[tcCarteraInversionEquipos]
                 WHERE Activo = 1
                 ORDER BY Consecutivo
             """)
             cartera_map = {}
-            for eid, cod, cons, nom, acc, obs in cursor.fetchall():
+            for eid, cod, cons, nom, txt_sr, acc, obs in cursor.fetchall():
                 eid = int(eid)
                 cartera_map[eid] = {
                     'id_equipo': eid,
                     'codigo_cartera': cod,
                     'consecutivo': int(cons),
                     'nombre_sistema': nom,
+                    'texto_sr': txt_sr or '',
                     'tipo_accion': acc,
                     'observaciones': obs or '',
+                    'componentes': [],
                     'sistemas_vinculados': [],
                     'patrones_proyectados': [],
                     'sugerencias_sm': []
                 }
+
+            cursor.execute(f"""
+                SELECT IdEquipoCartera, Cantidad, DescripcionComponente
+                FROM [{est_schema}].[tcCarteraComponentes]
+                ORDER BY IdComponente
+            """)
+            for eid, cant, desc_c in cursor.fetchall():
+                eid = int(eid)
+                if eid in cartera_map:
+                    cartera_map[eid]['componentes'].append({
+                        'cantidad': int(cant),
+                        'descripcion': desc_c
+                    })
 
             cursor.execute(f"""
                 SELECT cs.IdEquipoCartera, cs.IdtdSistemasReferencia, sm.Clave, sm.Descripcion, cs.TipoAccionSM
@@ -351,22 +368,23 @@ def create_estrategia_blueprint(dm, sql_conn):
 
             conn.close()
 
-            # Sugerencias automáticas de emparejamiento contra dm.sistemas_maestros
+            # Sugerencias automáticas usando TextoSR_Excel (v2) y NombreSistema contra dm.sistemas_maestros
             sm_tokens = [(s, _tokenize(s.get('descripcion', ''))) for s in dm.sistemas_maestros]
             for item in cartera_map.values():
-                if item['tipo_accion'] == 'SIN_CLASIFICAR' and not item['sistemas_vinculados']:
-                    t_car = _tokenize(item['nombre_sistema'])
+                if not item['sistemas_vinculados']:
+                    fuente_texto = item['texto_sr'] if item['texto_sr'] else item['nombre_sistema']
+                    t_car = _tokenize(fuente_texto)
                     if t_car:
                         scored = []
                         for sm_obj, t_sm in sm_tokens:
                             inter = len(t_car & t_sm)
                             if inter >= 2:
-                                score = inter / max(len(t_car), 1)
+                                score = inter / max(len(t_sm), 1)
                                 scored.append((score, sm_obj))
                         scored.sort(key=lambda x: x[0], reverse=True)
                         item['sugerencias_sm'] = [
                             {'id': s['id'], 'clave': s['clave'], 'descripcion': s['descripcion'], 'score': round(sc, 2)}
-                            for sc, s in scored[:3]
+                            for sc, s in scored[:5]
                         ]
 
             return jsonify({'total': len(cartera_map), 'cartera': list(cartera_map.values())})

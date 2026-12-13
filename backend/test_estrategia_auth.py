@@ -133,7 +133,28 @@ class TestAuthAndEstrategia(unittest.TestCase):
         self.assertEqual(len(parsed['lineas_trabajo']), 24)
         self.assertEqual(len(parsed['proyectos']), 85)
         self.assertEqual(len(parsed['convenios']), 43)
+        self.assertEqual(len(parsed['cartera']), 63)
+        consecutivos = [c['consecutivo'] for c in parsed['cartera']]
+        self.assertEqual(len(consecutivos), len(set(consecutivos)))
+        self.assertIn(32, consecutivos)
+        self.assertGreater(len(parsed['componentes']), 400)
         self.assertTrue(any('20230' in w for w in parsed['warnings']))
+        self.assertTrue(any('31' in w and '32' in w for w in parsed['warnings']))
+
+    def test_08_sql_connector_env_override(self):
+        from sql_connector import SQLServerConnector
+        with patch.dict(os.environ, {
+            'SQL_SERVER': 'db.ejemplo.com,1433',
+            'SQL_DATABASE': 'DB_TEST',
+            'SQL_USER': 'usr_test',
+            'SQL_PASSWORD': 'pwd_test',
+            'SQL_SCHEMA_ESTRATEGIA': 'EstrategiaTest'
+        }):
+            conn = SQLServerConnector()
+            self.assertEqual(conn.config['server'], 'db.ejemplo.com,1433')
+            self.assertEqual(conn.config['database'], 'DB_TEST')
+            self.assertEqual(conn.config['username'], 'usr_test')
+            self.assertEqual(conn.config['schema_estrategia'], 'EstrategiaTest')
 
 
 if __name__ == '__main__':

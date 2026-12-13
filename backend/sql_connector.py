@@ -15,24 +15,43 @@ class SQLServerConnector:
         self.config = self.load_config()
         
     def load_config(self):
-        if os.path.exists(CONFIG_FILE):
-            try:
-                with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
-                    return json.load(f)
-            except Exception:
-                pass
-        return {
+        cfg = {
             'enabled': True,
             'server': '',
             'database': 'SCS_NP',
             'schema': 'SCSAdmin',
+            'schema_estrategia': 'Estrategia',
             'view_servicios': 'vServicios700v2',
             'view_sistemas_patron': 'vServicioSistemaPatron',
+            'view_servicio_sector': 'vServicioSector',
             'trusted_connection': False,
             'username': '',
             'password': '',
             'driver': 'ODBC Driver 18 for SQL Server'
         }
+        if os.path.exists(CONFIG_FILE):
+            try:
+                with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
+                    cfg.update(json.load(f))
+            except Exception:
+                pass
+        # Permitir sobrescritura vía variables de entorno (ideal para Koyeb / nube)
+        env_map = {
+            'SQL_SERVER': 'server',
+            'SQL_DATABASE': 'database',
+            'SQL_SCHEMA': 'schema',
+            'SQL_SCHEMA_ESTRATEGIA': 'schema_estrategia',
+            'SQL_USER': 'username',
+            'SQL_PASSWORD': 'password',
+            'SQL_DRIVER': 'driver',
+        }
+        for env_key, cfg_key in env_map.items():
+            val = os.environ.get(env_key)
+            if val is not None and val.strip() != '':
+                cfg[cfg_key] = val.strip()
+        if os.environ.get('SQL_TRUSTED_CONNECTION'):
+            cfg['trusted_connection'] = os.environ.get('SQL_TRUSTED_CONNECTION', '').lower() in ('1', 'true', 'yes')
+        return cfg
         
     def save_config(self, new_config):
         self.config.update(new_config)

@@ -10,9 +10,13 @@ import datetime
 import openpyxl
 
 
-DEFAULT_EXCEL_PATH = os.path.abspath(
+_V2_PATH = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), '..', 'Lista de sistemas FIVE _Líneas de T_ Proyectos_Convenios 2026-v2.xlsx')
+)
+_V1_PATH = os.path.abspath(
     os.path.join(os.path.dirname(__file__), '..', 'Lista de sistemas FIVE _Líneas de T_ Proyectos_Convenios 2026.xlsx')
 )
+DEFAULT_EXCEL_PATH = _V2_PATH if os.path.exists(_V2_PATH) else _V1_PATH
 
 
 def _clean_str(val):
@@ -89,21 +93,65 @@ def parse_estrategia_excel(file_source=DEFAULT_EXCEL_PATH):
     wb = openpyxl.load_workbook(file_source, data_only=True)
     warnings = []
 
-    # 1. Cartera de Inversión _ Equipos
+    # 1. Cartera de Inversión (v2: 'Cart Inv de Equipo y SR' | v1: 'Cartera de Inversión _ Equipos')
     cartera = []
-    if 'Cartera de Inversión _ Equipos' in wb.sheetnames:
-        ws = wb['Cartera de Inversión _ Equipos']
+    nombre_to_cons = {}
+    cartera_sheet = 'Cart Inv de Equipo y SR' if 'Cart Inv de Equipo y SR' in wb.sheetnames else (
+        'Cartera de Inversión _ Equipos' if 'Cartera de Inversión _ Equipos' in wb.sheetnames else None
+    )
+    codigo_cartera = '2610K2H0001'
+    if cartera_sheet:
+        ws = wb[cartera_sheet]
         header_val = _clean_str(ws.cell(1, 1).value)
         m_cod = re.search(r'([0-9A-Za-z]{8,})', header_val)
-        codigo_cartera = m_cod.group(1) if m_cod else '2610K2H0001'
+        if m_cod:
+            codigo_cartera = m_cod.group(1)
+        seen_cons = set()
         for r in range(3, ws.max_row + 1):
             cons = _parse_int(ws.cell(r, 1).value)
             nombre = _clean_str(ws.cell(r, 2).value)
+            texto_sr = _clean_str(ws.cell(r, 3).value)
             if cons is not None and nombre:
+                orig_cons = cons
+                while cons in seen_cons:
+                    cons += 1
+                if cons != orig_cons:
+                    warnings.append(
+                        f"Consecutivo duplicado {orig_cons} en Cartera ('{nombre[:45]}...'): corregido automáticamente a {cons}."
+                    )
+                seen_cons.add(cons)
+                nombre_to_cons[nombre.lower()] = cons
                 cartera.append({
                     'codigo_cartera': codigo_cartera,
                     'consecutivo': cons,
-                    'nombre_sistema': nombre
+                    'nombre_sistema': nombre,
+                    'texto_sr': texto_sr
+                })
+
+    # 1b. Desglose de Componentes ('Cart Inv Equipo desglosada')
+    componentes = []
+    if 'Cart Inv Equipo desglosada' in wb.sheetnames:
+        ws = wb['Cart Inv Equipo desglosada']
+        curr_cons = None
+        curr_nombre = ''
+        for r in range(3, ws.max_row + 1):
+            row_cons = _parse_int(ws.cell(r, 1).value)
+            row_nombre = _clean_str(ws.cell(r, 2).value)
+            cant = _parse_int(ws.cell(r, 3).value) or 1
+            comp = _clean_str(ws.cell(r, 4).value)
+            if row_nombre:
+                curr_nombre = row_nombre
+            if row_cons is not None:
+                # Si el nombre ya fue reasignado (ej. duplicado 31 -> 32), usar el consecutivo corregido
+                curr_cons = nombre_to_cons.get(curr_nombre.lower(), row_cons)
+            elif curr_nombre:
+                curr_cons = nombre_to_cons.get(curr_nombre.lower(), curr_cons)
+            if curr_cons is not None and comp:
+                componentes.append({
+                    'codigo_cartera': codigo_cartera,
+                    'consecutivo': curr_cons,
+                    'cantidad': cant,
+                    'descripcion': comp
                 })
 
     # 2. Líneas de trabajo (LT)
@@ -184,6 +232,7 @@ def parse_estrategia_excel(file_source=DEFAULT_EXCEL_PATH):
 
     return {
         'cartera': cartera,
+        'componentes': componentes,
         'lineas_trabajo': lineas_trabajo,
         'proyectos': proyectos,
         'rel_lt_p': rel_lt_p,
@@ -240,12 +289,29 @@ def sync_estrategia_to_sql(conn, parsed_data, schema='Estrategia'):
     for eq in parsed_data['cartera']:
         cursor.execute(f"""
             MERGE [{schema}].[tcCarteraInversionEquipos] AS tgt
-            USING (SELECT ? AS CodigoCartera, ? AS Consecutivo, ? AS NombreSistema) AS src
+            USING (SELECT ? AS CodigoCartera, ? AS Consecutivo, ? AS NombreSistema, ? AS TextoSR) AS src
             ON tgt.CodigoCartera = src.CodigoCartera AND tgt.Consecutivo = src.Consecutivo
-            WHEN MATCHED THEN UPDATE SET NombreSistema = src.NombreSistema, Activo = 1
-            WHEN NOT MATCHED THEN INSERT (CodigoCartera, Consecutivo, NombreSistema, TipoAccionSM)
-                VALUES (src.CodigoCartera, src.Consecutivo, src.NombreSistema, 'SIN_CLASIFICAR');
-        """, (eq['codigo_cartera'], eq['consecutivo'], eq['nombre_sistema']))
+            WHEN MATCHED THEN UPDATE SET NombreSistema = src.NombreSistema, TextoSR_Excel = src.TextoSR, Activo = 1
+            WHEN NOT MATCHED THEN INSERT (CodigoCartera, Consecutivo, NombreSistema, TextoSR_Excel, TipoAccionSM)
+                VALUES (src.CodigoCartera, src.Consecutivo, src.NombreSistema, src.TextoSR, 'SIN_CLASIFICAR');
+        """, (eq['codigo_cartera'], eq['consecutivo'], eq['nombre_sistema'], eq.get('texto_sr', '')))
+
+    # 4b. Componentes desglosados de Cartera
+    componentes = parsed_data.get('componentes') or []
+    if componentes:
+        cursor.execute(f"SELECT CodigoCartera, Consecutivo, IdEquipoCartera FROM [{schema}].[tcCarteraInversionEquipos]")
+        cartera_id_map = {(str(r[0]), int(r[1])): int(r[2]) for r in cursor.fetchall()}
+        touched_ids = set()
+        for comp in componentes:
+            eid = cartera_id_map.get((comp['codigo_cartera'], comp['consecutivo']))
+            if eid:
+                if eid not in touched_ids:
+                    cursor.execute(f"DELETE FROM [{schema}].[tcCarteraComponentes] WHERE IdEquipoCartera = ?", (eid,))
+                    touched_ids.add(eid)
+                cursor.execute(f"""
+                    INSERT INTO [{schema}].[tcCarteraComponentes] (IdEquipoCartera, Cantidad, DescripcionComponente)
+                    VALUES (?, ?, ?)
+                """, (eid, comp['cantidad'], comp['descripcion']))
 
     # 5. Convenios
     for cv in parsed_data['convenios']:
@@ -269,6 +335,7 @@ def sync_estrategia_to_sql(conn, parsed_data, schema='Estrategia'):
         'proyectos': len(parsed_data['proyectos']),
         'relaciones_lt_p': len(parsed_data['rel_lt_p']),
         'cartera_equipos': len(parsed_data['cartera']),
+        'cartera_componentes': len(parsed_data.get('componentes') or []),
         'convenios': len(parsed_data['convenios']),
         'warnings': parsed_data['warnings']
     }

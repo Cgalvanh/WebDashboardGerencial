@@ -64,6 +64,7 @@ BEGIN
         [CodigoCartera] NVARCHAR(50) NOT NULL DEFAULT '2610K2H0001',
         [Consecutivo] INT NOT NULL,
         [NombreSistema] NVARCHAR(600) NOT NULL,
+        [TextoSR_Excel] NVARCHAR(MAX) NULL,
         [TipoAccionSM] NVARCHAR(30) NOT NULL DEFAULT 'SIN_CLASIFICAR',
         [Observaciones] NVARCHAR(500) NULL,
         [Activo] BIT NOT NULL DEFAULT 1,
@@ -71,6 +72,26 @@ BEGIN
         CONSTRAINT CK_Estrategia_Cartera_TipoAccion CHECK ([TipoAccionSM] IN ('SIN_CLASIFICAR', 'NUEVO_SM', 'REEMPLAZO_SM', 'MEJORA_SM')),
         CONSTRAINT UQ_Estrategia_Cartera_Cons UNIQUE ([CodigoCartera], [Consecutivo])
     );
+END
+GO
+
+IF COL_LENGTH('[Estrategia].[tcCarteraInversionEquipos]', 'TextoSR_Excel') IS NULL
+BEGIN
+    ALTER TABLE [Estrategia].[tcCarteraInversionEquipos] ADD [TextoSR_Excel] NVARCHAR(MAX) NULL;
+END
+GO
+
+IF OBJECT_ID('[Estrategia].[tcCarteraComponentes]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Estrategia].[tcCarteraComponentes] (
+        [IdComponente] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [IdEquipoCartera] INT NOT NULL,
+        [Cantidad] INT NOT NULL DEFAULT 1,
+        [DescripcionComponente] NVARCHAR(1000) NOT NULL,
+        [FechaRegistro] DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+        CONSTRAINT FK_Estrategia_Comp_Cartera FOREIGN KEY ([IdEquipoCartera]) REFERENCES [Estrategia].[tcCarteraInversionEquipos]([IdEquipoCartera]) ON DELETE CASCADE
+    );
+    CREATE INDEX IX_Estrategia_Comp_Cartera ON [Estrategia].[tcCarteraComponentes]([IdEquipoCartera]);
 END
 GO
 
