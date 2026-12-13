@@ -38,7 +38,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
 # 3. Copiar código del backend, Excel base y frontend compilado
 COPY backend/ /app/backend/
 COPY --from=frontend-builder /frontend/dist/ /app/frontend/dist/
-COPY "Lista de sistemas FIVE _Líneas de T_ Proyectos_Convenios 2026-v2.xlsx" /app/
+COPY ["Lista de sistemas FIVE _Líneas de T_ Proyectos_Convenios 2026-v2.xlsx", "/app/"]
 
 WORKDIR /app/backend
 

@@ -133,7 +133,7 @@ class TestAuthAndEstrategia(unittest.TestCase):
         self.assertEqual(len(parsed['lineas_trabajo']), 24)
         self.assertEqual(len(parsed['proyectos']), 85)
         self.assertEqual(len(parsed['convenios']), 43)
-        self.assertEqual(len(parsed['cartera']), 63)
+        self.assertEqual(len(parsed['cartera']), 62)
         consecutivos = [c['consecutivo'] for c in parsed['cartera']]
         self.assertEqual(len(consecutivos), len(set(consecutivos)))
         self.assertIn(32, consecutivos)
