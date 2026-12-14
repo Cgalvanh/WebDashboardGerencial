@@ -176,6 +176,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
   const [filtroAccion, setFiltroAccion] = useState('TODAS');
   const [filtroCarteraEquipos, setFiltroCarteraEquipos] = useState('TODOS');
   const [expandedCarteraId, setExpandedCarteraId] = useState(null);
+  const [expandedLtId, setExpandedLtId] = useState(null);
 
   // Filtros de Equipos / Componentes
   const [searchEquipos, setSearchEquipos] = useState('');
@@ -241,6 +242,18 @@ export default function TabEstrategiaGestion({ apiBase }) {
   useEffect(() => {
     fetchAll();
   }, [fetchAll]);
+
+  // Mapa bidireccional LT -> Proyectos
+  const ltToProyectosMap = useMemo(() => {
+    const map = {};
+    (proyectosData.proyectos || []).forEach(p => {
+      (p.lineas_trabajo || []).forEach(lt => {
+        if (!map[lt.id_lt]) map[lt.id_lt] = [];
+        map[lt.id_lt].push(p);
+      });
+    });
+    return map;
+  }, [proyectosData.proyectos]);
 
   // Lista plana de Equipos / Componentes con su Sistema de Cartera
   const allEquiposList = useMemo(() => {
@@ -609,22 +622,91 @@ export default function TabEstrategiaGestion({ apiBase }) {
                   <th style={{ padding: '8px', textAlign: 'center' }}>PN directos</th>
                   <th style={{ padding: '8px', textAlign: 'right' }}>Servicios actuales</th>
                   <th style={{ padding: '8px', textAlign: 'right' }}>Ingresos actuales (MXN)</th>
+                  <th style={{ padding: '8px', textAlign: 'right' }}>Explorar</th>
                 </tr>
               </thead>
               <tbody>
-                {(resumen?.lineas_trabajo || []).map(lt => (
-                  <tr key={lt.id_lt} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                    <td style={{ padding: '8px', fontWeight: 600 }}>{lt.consecutivo}</td>
-                    <td style={{ padding: '8px' }}>{lt.nombre}</td>
-                    <td style={{ padding: '8px', textAlign: 'center' }}>{lt.num_proyectos}</td>
-                    <td style={{ padding: '8px', textAlign: 'center' }}>{lt.num_sm}</td>
-                    <td style={{ padding: '8px', textAlign: 'center' }}>{lt.num_pn_directo}</td>
-                    <td style={{ padding: '8px', textAlign: 'right' }}>{lt.servicios_actuales.toLocaleString()}</td>
-                    <td style={{ padding: '8px', textAlign: 'right', fontWeight: 600 }}>
-                      ${lt.ingresos_actuales.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </td>
-                  </tr>
-                ))}
+                {(resumen?.lineas_trabajo || []).map(lt => {
+                  const proysLt = ltToProyectosMap[lt.id_lt] || [];
+                  const isExp = expandedLtId === lt.id_lt;
+                  return (
+                    <React.Fragment key={lt.id_lt}>
+                      <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+                        <td style={{ padding: '8px', fontWeight: 600 }}>{lt.consecutivo}</td>
+                        <td style={{ padding: '8px' }}>{lt.nombre}</td>
+                        <td style={{ padding: '8px', textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedLtId(isExp ? null : lt.id_lt)}
+                            className="est-btn-secondary"
+                            style={{ padding: '3px 9px', fontSize: '0.75rem' }}
+                            title="Ver proyectos de esta Línea de Trabajo"
+                          >
+                            {isExp ? 'Ocultar' : 'Ver'} ({lt.num_proyectos})
+                          </button>
+                        </td>
+                        <td style={{ padding: '8px', textAlign: 'center' }}>{lt.num_sm}</td>
+                        <td style={{ padding: '8px', textAlign: 'center' }}>{lt.num_pn_directo}</td>
+                        <td style={{ padding: '8px', textAlign: 'right' }}>{lt.servicios_actuales.toLocaleString()}</td>
+                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 600 }}>
+                          ${lt.ingresos_actuales.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                        <td style={{ padding: '8px', textAlign: 'right' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFiltroLt(String(lt.id_lt));
+                              setSubTab('proyectos');
+                            }}
+                            className="est-btn-secondary"
+                            style={{ padding: '3px 9px', fontSize: '0.75rem' }}
+                          >
+                            Ir a Proyectos &rarr;
+                          </button>
+                        </td>
+                      </tr>
+                      {isExp && (
+                        <tr style={{ background: 'rgba(148,163,184,0.08)', borderBottom: '1px solid var(--border-color)' }}>
+                          <td colSpan={8} style={{ padding: '12px 16px' }}>
+                            <strong style={{ fontSize: '0.8rem' }}>Proyectos en LT {lt.consecutivo} ({proysLt.length}):</strong>
+                            {proysLt.length === 0 ? (
+                              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px' }}>Sin proyectos asignados.</div>
+                            ) : (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px' }}>
+                                {proysLt.map(pr => (
+                                  <div
+                                    key={pr.id_proyecto}
+                                    style={{
+                                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px',
+                                      padding: '6px 10px', borderRadius: '6px',
+                                      background: 'var(--bg-secondary)', border: '1px solid var(--border-color)',
+                                      fontSize: '0.78rem'
+                                    }}
+                                  >
+                                    <div style={{ flex: 1 }}>
+                                      <strong>P{pr.consecutivo}.</strong> {pr.nombre}
+                                      <span style={{ marginLeft: '8px', color: 'var(--text-muted)', fontSize: '0.73rem' }}>
+                                        ({pr.sistemas.length} SM &bull; {pr.patrones.length} PN &bull; {(pr.convenios || []).length} Conv.)
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => openProyectoEditor(pr)}
+                                      className="est-btn-secondary"
+                                      style={{ padding: '3px 8px', fontSize: '0.73rem' }}
+                                    >
+                                      Editar Relaciones
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -689,8 +771,28 @@ export default function TabEstrategiaGestion({ apiBase }) {
                       {p.nombre}
                       {!p.requiere_sm_pn && <span style={{ marginLeft: '6px', fontSize: '0.72rem', opacity: 0.7 }}>(No requiere SM/PN)</span>}
                     </td>
-                    <td style={{ padding: '8px', fontSize: '0.78rem' }}>
-                      {p.lineas_trabajo.map(lt => `LT ${lt.consecutivo}`).join(', ')}
+                    <td style={{ padding: '8px', fontSize: '0.76rem', maxWidth: '240px' }}>
+                      {p.lineas_trabajo.length === 0 ? (
+                        <span style={{ opacity: 0.5 }}>Sin LT</span>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          {p.lineas_trabajo.map(lt => (
+                            <button
+                              key={lt.id_lt}
+                              type="button"
+                              onClick={() => setFiltroLt(String(lt.id_lt))}
+                              title="Filtrar proyectos de esta Línea de Trabajo"
+                              style={{
+                                textAlign: 'left', padding: '3px 7px', borderRadius: '6px',
+                                border: '1px solid var(--cenam-blue-border)', background: 'var(--cenam-blue-light)',
+                                color: 'var(--cenam-blue)', cursor: 'pointer', fontSize: '0.73rem', fontWeight: 600
+                              }}
+                            >
+                              LT {lt.consecutivo} &middot; {lt.nombre}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </td>
                     <td style={{ padding: '8px' }}>
                       {p.sistemas.length === 0 ? <span style={{ opacity: 0.5 }}>0 SM</span> : p.sistemas.map((s, idx) => (
@@ -1005,7 +1107,23 @@ export default function TabEstrategiaGestion({ apiBase }) {
               <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Proyecto #{editingProy.consecutivo}: Relaciones (0..N)</h3>
               <button type="button" onClick={() => setEditingProy(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
             </div>
-            <p style={{ fontSize: '0.84rem', opacity: 0.85, marginTop: 0 }}>{editingProy.nombre}</p>
+            <p style={{ fontSize: '0.84rem', opacity: 0.85, marginTop: 0, marginBottom: '8px' }}>{editingProy.nombre}</p>
+            {(editingProy.lineas_trabajo || []).length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
+                {editingProy.lineas_trabajo.map(lt => (
+                  <span
+                    key={lt.id_lt}
+                    style={{
+                      padding: '3px 9px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 600,
+                      background: 'var(--cenam-blue-light)', color: 'var(--cenam-blue)',
+                      border: '1px solid var(--cenam-blue-border)'
+                    }}
+                  >
+                    LT {lt.consecutivo} &middot; {lt.nombre}
+                  </span>
+                ))}
+              </div>
+            )}
 
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px', fontSize: '0.85rem', cursor: 'pointer' }}>
               <input type="checkbox" checked={editRequiere} onChange={e => setEditRequiere(e.target.checked)} />
