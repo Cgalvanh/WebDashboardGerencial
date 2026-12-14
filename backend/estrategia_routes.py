@@ -26,7 +26,8 @@ def create_estrategia_blueprint(dm, sql_conn):
     def get_schemas():
         scs_schema = sql_conn.config.get('schema', 'SCSAdmin')
         est_schema = sql_conn.config.get('schema_estrategia', 'Estrategia')
-        return scs_schema, est_schema
+        scs_enabled = bool(sql_conn.config.get('scs_admin_enabled', True))
+        return scs_schema, est_schema, scs_enabled
 
     def get_conn():
         return pyodbc.connect(sql_conn.get_connection_string(), timeout=10)
@@ -52,7 +53,7 @@ def create_estrategia_blueprint(dm, sql_conn):
     @bp.route('/resumen', methods=['GET'])
     def get_resumen():
         try:
-            scs_schema, est_schema = get_schemas()
+            scs_schema, est_schema, _ = get_schemas()
             conn = get_conn()
             ensure_seeded(conn, est_schema)
             cursor = conn.cursor()
@@ -180,7 +181,7 @@ def create_estrategia_blueprint(dm, sql_conn):
     @bp.route('/proyectos', methods=['GET'])
     def get_proyectos():
         try:
-            scs_schema, est_schema = get_schemas()
+            scs_schema, est_schema, scs_enabled = get_schemas()
             conn = get_conn()
             ensure_seeded(conn, est_schema)
             cursor = conn.cursor()
@@ -219,31 +220,45 @@ def create_estrategia_blueprint(dm, sql_conn):
                     })
 
             # Sistemas ligados a proyectos
-            cursor.execute(f"""
-                SELECT ps.IdProyecto, ps.IdRelacion, ps.IdtdSistemasReferencia, sm.Clave, sm.Descripcion,
-                       ps.IdEquipoCartera, ec.NombreSistema, COALESCE(ps.TipoAccionSM, ec.TipoAccionSM, '')
-                FROM [{est_schema}].[trProyectoSistema] ps
-                LEFT JOIN [{scs_schema}].[tdSistemasReferencia] sm ON ps.IdtdSistemasReferencia = sm.IdtdSistemasReferencia
-                LEFT JOIN [{est_schema}].[tcCarteraInversionEquipos] ec ON ps.IdEquipoCartera = ec.IdEquipoCartera
-            """)
+            if scs_enabled:
+                cursor.execute(f"""
+                    SELECT ps.IdProyecto, ps.IdRelacion, ps.IdtdSistemasReferencia, sm.Clave, sm.Descripcion,
+                           ps.IdEquipoCartera, ec.NombreSistema, COALESCE(ps.TipoAccionSM, ec.TipoAccionSM, '')
+                    FROM [{est_schema}].[trProyectoSistema] ps
+                    LEFT JOIN [{scs_schema}].[tdSistemasReferencia] sm ON ps.IdtdSistemasReferencia = sm.IdtdSistemasReferencia
+                    LEFT JOIN [{est_schema}].[tcCarteraInversionEquipos] ec ON ps.IdEquipoCartera = ec.IdEquipoCartera
+                """)
+            else:
+                cursor.execute(f"""
+                    SELECT ps.IdProyecto, ps.IdRelacion, ps.IdtdSistemasReferencia, '' AS Clave, '' AS Descripcion,
+                           ps.IdEquipoCartera, ec.NombreSistema, COALESCE(ps.TipoAccionSM, ec.TipoAccionSM, '')
+                    FROM [{est_schema}].[trProyectoSistema] ps
+                    LEFT JOIN [{est_schema}].[tcCarteraInversionEquipos] ec ON ps.IdEquipoCartera = ec.IdEquipoCartera
+                """)
             for pid, id_rel, id_sm, sm_cl, sm_nom, id_ec, ec_nom, accion in cursor.fetchall():
                 pid = int(pid)
                 if pid in proyectos_map:
                     proyectos_map[pid]['sistemas'].append({
                         'id_relacion': int(id_rel),
                         'id_sm': int(id_sm) if id_sm is not None else None,
-                        'clave_sm': sm_cl or '',
-                        'nombre_sm': sm_nom or ec_nom or '',
+                        'clave_sm': sm_cl or (f'SM-{id_sm}' if id_sm else ''),
+                        'nombre_sm': sm_nom or ec_nom or (f'SM #{id_sm}' if id_sm else ''),
                         'id_equipo_cartera': int(id_ec) if id_ec is not None else None,
                         'tipo_accion': accion
                     })
 
             # Patrones ligados directamente a proyectos
-            cursor.execute(f"""
-                SELECT pp.IdProyecto, pp.IdRelacion, pp.IdPatron, pat.Clave, pat.Nombre, pp.TipoVinculo
-                FROM [{est_schema}].[trProyectoPatron] pp
-                LEFT JOIN [{scs_schema}].[tcPatrones] pat ON pp.IdPatron = pat.IdPatron
-            """)
+            if scs_enabled:
+                cursor.execute(f"""
+                    SELECT pp.IdProyecto, pp.IdRelacion, pp.IdPatron, pat.Clave, pat.Nombre, pp.TipoVinculo
+                    FROM [{est_schema}].[trProyectoPatron] pp
+                    LEFT JOIN [{scs_schema}].[tcPatrones] pat ON pp.IdPatron = pat.IdPatron
+                """)
+            else:
+                cursor.execute(f"""
+                    SELECT pp.IdProyecto, pp.IdRelacion, pp.IdPatron, '' AS Clave, '' AS Nombre, pp.TipoVinculo
+                    FROM [{est_schema}].[trProyectoPatron] pp
+                """)
             for pid, id_rel, id_pat, p_cl, p_nom, tipo_v in cursor.fetchall():
                 pid = int(pid)
                 if pid in proyectos_map:
@@ -295,7 +310,7 @@ def create_estrategia_blueprint(dm, sql_conn):
     @bp.route('/cartera', methods=['GET'])
     def get_cartera():
         try:
-            scs_schema, est_schema = get_schemas()
+            scs_schema, est_schema, scs_enabled = get_schemas()
             conn = get_conn()
             ensure_seeded(conn, est_schema)
             cursor = conn.cursor()
@@ -336,26 +351,38 @@ def create_estrategia_blueprint(dm, sql_conn):
                         'descripcion': desc_c
                     })
 
-            cursor.execute(f"""
-                SELECT cs.IdEquipoCartera, cs.IdtdSistemasReferencia, sm.Clave, sm.Descripcion, cs.TipoAccionSM
-                FROM [{est_schema}].[trCarteraSistema] cs
-                LEFT JOIN [{scs_schema}].[tdSistemasReferencia] sm ON cs.IdtdSistemasReferencia = sm.IdtdSistemasReferencia
-            """)
+            if scs_enabled:
+                cursor.execute(f"""
+                    SELECT cs.IdEquipoCartera, cs.IdtdSistemasReferencia, sm.Clave, sm.Descripcion, cs.TipoAccionSM
+                    FROM [{est_schema}].[trCarteraSistema] cs
+                    LEFT JOIN [{scs_schema}].[tdSistemasReferencia] sm ON cs.IdtdSistemasReferencia = sm.IdtdSistemasReferencia
+                """)
+            else:
+                cursor.execute(f"""
+                    SELECT cs.IdEquipoCartera, cs.IdtdSistemasReferencia, '' AS Clave, '' AS Descripcion, cs.TipoAccionSM
+                    FROM [{est_schema}].[trCarteraSistema] cs
+                """)
             for eid, id_sm, cl, nom, acc in cursor.fetchall():
                 eid = int(eid)
                 if eid in cartera_map and id_sm is not None:
                     cartera_map[eid]['sistemas_vinculados'].append({
                         'id_sm': int(id_sm),
-                        'clave': cl or '',
-                        'nombre': nom or '',
+                        'clave': cl or f'SM-{id_sm}',
+                        'nombre': nom or f'SM #{id_sm}',
                         'tipo_accion': acc
                     })
 
-            cursor.execute(f"""
-                SELECT cp.IdEquipoCartera, cp.IdPatron, pat.Clave, pat.Nombre, cp.EstadoTrazabilidad
-                FROM [{est_schema}].[trCarteraPatron] cp
-                LEFT JOIN [{scs_schema}].[tcPatrones] pat ON cp.IdPatron = pat.IdPatron
-            """)
+            if scs_enabled:
+                cursor.execute(f"""
+                    SELECT cp.IdEquipoCartera, cp.IdPatron, pat.Clave, pat.Nombre, cp.EstadoTrazabilidad
+                    FROM [{est_schema}].[trCarteraPatron] cp
+                    LEFT JOIN [{scs_schema}].[tcPatrones] pat ON cp.IdPatron = pat.IdPatron
+                """)
+            else:
+                cursor.execute(f"""
+                    SELECT cp.IdEquipoCartera, cp.IdPatron, '' AS Clave, '' AS Nombre, cp.EstadoTrazabilidad
+                    FROM [{est_schema}].[trCarteraPatron] cp
+                """)
             for eid, id_pat, cl, nom, est in cursor.fetchall():
                 eid = int(eid)
                 if eid in cartera_map:
@@ -394,7 +421,7 @@ def create_estrategia_blueprint(dm, sql_conn):
     @bp.route('/convenios', methods=['GET'])
     def get_convenios():
         try:
-            _, est_schema = get_schemas()
+            _, est_schema, _ = get_schemas()
             conn = get_conn()
             ensure_seeded(conn, est_schema)
             cursor = conn.cursor()
@@ -441,7 +468,7 @@ def create_estrategia_blueprint(dm, sql_conn):
     @bp.route('/catalogos', methods=['GET'])
     def get_catalogos():
         try:
-            _, est_schema = get_schemas()
+            _, est_schema, _ = get_schemas()
             conn = get_conn()
             ensure_seeded(conn, est_schema)
             cursor = conn.cursor()
@@ -466,7 +493,7 @@ def create_estrategia_blueprint(dm, sql_conn):
     def save_proyecto_relaciones(id_proyecto):
         """Guarda relaciones 0..N de un proyecto con SM actuales, equipos de cartera y PN."""
         try:
-            _, est_schema = get_schemas()
+            _, est_schema, _ = get_schemas()
             data = request.json or {}
             usuario = (data.get('usuario') or 'administrador').strip()
             requiere_sm_pn = 1 if data.get('requiere_sm_pn', True) else 0
@@ -508,7 +535,7 @@ def create_estrategia_blueprint(dm, sql_conn):
     def clasificar_cartera(id_equipo):
         """Clasifica un sistema de Cartera como NUEVO_SM, REEMPLAZO_SM o MEJORA_SM y guarda sus vínculos."""
         try:
-            _, est_schema = get_schemas()
+            _, est_schema, _ = get_schemas()
             data = request.json or {}
             tipo_accion = (data.get('tipo_accion') or 'SIN_CLASIFICAR').upper()
             if tipo_accion not in ('SIN_CLASIFICAR', 'NUEVO_SM', 'REEMPLAZO_SM', 'MEJORA_SM'):
@@ -552,7 +579,7 @@ def create_estrategia_blueprint(dm, sql_conn):
     @bp.route('/convenio/<int:id_convenio>/relaciones', methods=['POST'])
     def save_convenio_relaciones(id_convenio):
         try:
-            _, est_schema = get_schemas()
+            _, est_schema, _ = get_schemas()
             data = request.json or {}
             proyectos_ids = data.get('proyectos_ids') or []
             usuario = (data.get('usuario') or 'administrador').strip()
@@ -574,7 +601,7 @@ def create_estrategia_blueprint(dm, sql_conn):
     @bp.route('/importar-excel', methods=['POST'])
     def importar_excel():
         try:
-            _, est_schema = get_schemas()
+            _, est_schema, _ = get_schemas()
             if 'file' in request.files and request.files['file'].filename:
                 file_bytes = io.BytesIO(request.files['file'].read())
                 parsed = parse_estrategia_excel(file_bytes)
@@ -591,9 +618,9 @@ def create_estrategia_blueprint(dm, sql_conn):
     @bp.route('/exportar-excel', methods=['GET'])
     def exportar_excel():
         try:
-            scs_schema, est_schema = get_schemas()
+            scs_schema, est_schema, scs_enabled = get_schemas()
             conn = get_conn()
-            buf = export_estrategia_to_excel(conn, schema=est_schema, scs_schema=scs_schema)
+            buf = export_estrategia_to_excel(conn, schema=est_schema, scs_schema=scs_schema, scs_admin_enabled=scs_enabled)
             conn.close()
             return send_file(
                 buf,

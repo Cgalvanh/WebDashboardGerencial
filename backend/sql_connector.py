@@ -17,6 +17,7 @@ class SQLServerConnector:
     def load_config(self):
         cfg = {
             'enabled': True,
+            'scs_admin_enabled': True,
             'server': '',
             'database': 'SCS_NP',
             'schema': 'SCSAdmin',
@@ -51,6 +52,8 @@ class SQLServerConnector:
                 cfg[cfg_key] = val.strip()
         if os.environ.get('SQL_TRUSTED_CONNECTION'):
             cfg['trusted_connection'] = os.environ.get('SQL_TRUSTED_CONNECTION', '').lower() in ('1', 'true', 'yes')
+        if os.environ.get('SCS_ADMIN_ENABLED') is not None:
+            cfg['scs_admin_enabled'] = os.environ.get('SCS_ADMIN_ENABLED', '').strip().lower() not in ('0', 'false', 'no')
         return cfg
         
     def save_config(self, new_config):

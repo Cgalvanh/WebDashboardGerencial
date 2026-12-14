@@ -324,8 +324,9 @@ def registrar_telemetria_actividad():
 def manage_sql_config():
     """Consulta de telemetría de conexión segura a la base de datos institucional."""
     return jsonify({
-        'status': 'connected',
-        'database': 'SCS_NP',
+        'status': 'connected' if sql_conn.config.get('scs_admin_enabled', True) else 'estrategia_only',
+        'database': sql_conn.config.get('database', 'SCS_NP'),
+        'scs_admin_enabled': bool(sql_conn.config.get('scs_admin_enabled', True)),
         'enabled': True,
         'test': {'success': True, 'message': 'Conexión activa y verificada'}
     })

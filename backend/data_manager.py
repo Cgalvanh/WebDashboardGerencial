@@ -78,6 +78,8 @@ class DataManager:
 
     def refresh_if_needed(self, max_age_seconds=180):
         """Verifica la antigüedad de los datos en memoria; si supera el TTL, recarga automáticamente."""
+        if not self.sql_conn.config.get('scs_admin_enabled', True):
+            return
         if self.last_loaded_time is None:
             self.load_from_sql_server()
             return
@@ -137,25 +139,31 @@ class DataManager:
 
     def load_from_sql_server(self):
         """
-        Consulta en vivo SQL Server en cnmsql2:
-        1. [SCS_NP].[SCSAdmin].[vServicioSistemaPatron] (relaciones técnicas por CIS)
-        2. [SCS_NP].[SCSAdmin].[vServicios700v2] (servicios con fecha de entrega 'Entregable', Subtotal e IdMon)
-        3. [SCS_NP].[SCSAdmin].[vSistemaPatron] (relaciones M-M)
-        4. [SCS_NP].[SCSAdmin].[vServicioSector] (sectores atendidos por CIS)
+        Consulta en vivo SQL Server usando database/schema configurados en sql_conn.
+        Si scs_admin_enabled=False, omite [SCSAdmin] para operar en modo independiente [Estrategia].
         """
+        if not self.sql_conn.config.get('scs_admin_enabled', True):
+            print("[*] Modo independiente activo (SCS_ADMIN_ENABLED=false): omitiendo consultas a [SCSAdmin].")
+            self.is_sql_live = False
+            self.transacciones_df = pd.DataFrame()
+            self.last_loaded_time = datetime.datetime.now(TZ_UTC6)
+            return
+
+        db = self.sql_conn.config.get('database', 'SCS_NP').strip()
+        sc = self.sql_conn.config.get('schema', 'SCSAdmin').strip()
         try:
             import pyodbc
             conn_str = self.sql_conn.get_connection_string()
-            print(f"[*] Conectando a SQL Server [{self.sql_conn.config['server']}].[{self.sql_conn.config['database']}]...")
+            print(f"[*] Conectando a SQL Server [{self.sql_conn.config['server']}].[{db}]...")
             conn = pyodbc.connect(conn_str, timeout=12)
             cursor = conn.cursor()
             
             # 0. Leer Catálogo Maestro de Sistemas y Patrones (REGLA: Solo Activo=1 e IdEstado=1)
             print("[*] Consultando Catálogos Maestros filtrando Sistemas con Activo=1 y Patrones con IdEstado=1...")
-            cursor.execute("SELECT IdtdSistemasReferencia, ISNULL(Clave, '') AS Clave, ISNULL(Descripcion, '') AS Descripcion, ISNULL(Direccion, Area) AS Direccion FROM [SCS_NP].[SCSAdmin].[tdSistemasReferencia] WHERE Activo = 1 ORDER BY Descripcion")
+            cursor.execute(f"SELECT IdtdSistemasReferencia, ISNULL(Clave, '') AS Clave, ISNULL(Descripcion, '') AS Descripcion, ISNULL(Direccion, Area) AS Direccion FROM [{db}].[{sc}].[tdSistemasReferencia] WHERE Activo = 1 ORDER BY Descripcion")
             self.sistemas_maestros = [{'id': int(r[0]), 'clave': str(r[1]).strip(), 'descripcion': str(r[2]).strip(), 'direccion': str(r[3]).strip() if r[3] else ''} for r in cursor.fetchall()]
 
-            cursor.execute("SELECT IdPatron, ISNULL(Clave, '') AS Clave, ISNULL(Nombre, '') AS Nombre, Direccion FROM [SCS_NP].[SCSAdmin].[tcPatrones] WHERE IdEstado = 1 ORDER BY Clave")
+            cursor.execute(f"SELECT IdPatron, ISNULL(Clave, '') AS Clave, ISNULL(Nombre, '') AS Nombre, Direccion FROM [{db}].[{sc}].[tcPatrones] WHERE IdEstado = 1 ORDER BY Clave")
             self.patrones_maestros = [{'id': int(r[0]), 'clave': str(r[1]).strip(), 'nombre': str(r[2]).strip(), 'direccion': str(r[3]).strip() if r[3] else ''} for r in cursor.fetchall()]
             
             # Conjuntos de búsqueda rápida para validación de relaciones activas
@@ -170,8 +178,8 @@ class DataManager:
             print(f"[*] Maestros activos cargados: {len(self.sistemas_maestros)} Sistemas (Activo=1), {len(self.patrones_maestros)} Patrones (IdEstado=1).")
 
             # 1. Leer vServicioSistemaPatron
-            print("[*] Consultando [SCSAdmin].[vServicioSistemaPatron]...")
-            cursor.execute("SELECT * FROM [SCS_NP].[SCSAdmin].[vServicioSistemaPatron]")
+            print(f"[*] Consultando [{sc}].[vServicioSistemaPatron]...")
+            cursor.execute(f"SELECT * FROM [{db}].[{sc}].[vServicioSistemaPatron]")
             cols_sp = [c[0] for c in cursor.description]
             rows_sp = cursor.fetchall()
             df_sp = pd.DataFrame.from_records(rows_sp, columns=cols_sp)
@@ -181,14 +189,14 @@ class DataManager:
 
             # 2. Leer vServicios700v2 (cruzando CIS con tdCotizaciones y usando Entregable para estadísticas mensuales)
             # Excluir cancelados (EstadoCert <> 'CA') según regla de negocio
-            print("[*] Consultando [SCSAdmin].[vServicios700v2]...")
+            print(f"[*] Consultando [{sc}].[vServicios700v2]...")
             cols_serv = [
                 'Servicio', 'CIS', 'Codigo', 'Descripcion', 'IdArea', 'Laboratorio', 
                 'Tipo', 'PrecioUnitario', 'Cantidad', 'Subtotal', 'IdMon',
                 'Entregable', 'FechaRecepcion', 'FechaEmision',
                 'Origen', 'Secundario', 'EstadoCert'
             ]
-            query_serv = """
+            query_serv = f"""
             SELECT 
                 v2.Servicio, 
                 ISNULL(coti.CIS, '') AS CIS, 
@@ -207,10 +215,10 @@ class DataManager:
                 v2.Origen,
                 v2.Secundario,
                 v2.EstadoCert
-            FROM [SCS_NP].[SCSAdmin].[vServicios700v2] v2
-            LEFT JOIN [SCS_NP].[SCSAdmin].[ProgramacionServicio] ps ON v2.IdServ = ps.IdServ
-            LEFT JOIN [SCS_NP].[SCSAdmin].[ProgServiciosCal] psc ON ps.IdProgSer = psc.IdProgSer AND ps.PartidaP = psc.PartidaP AND ps.NoProgramacion = psc.NoProgramacion
-            LEFT JOIN [SCS_NP].[SCSAdmin].[tdCotizaciones] coti ON psc.IdCoti = coti.IdCoti AND psc.Partida = coti.Partida
+            FROM [{db}].[{sc}].[vServicios700v2] v2
+            LEFT JOIN [{db}].[{sc}].[ProgramacionServicio] ps ON v2.IdServ = ps.IdServ
+            LEFT JOIN [{db}].[{sc}].[ProgServiciosCal] psc ON ps.IdProgSer = psc.IdProgSer AND ps.PartidaP = psc.PartidaP AND ps.NoProgramacion = psc.NoProgramacion
+            LEFT JOIN [{db}].[{sc}].[tdCotizaciones] coti ON psc.IdCoti = coti.IdCoti AND psc.Partida = coti.Partida
             WHERE v2.Entregable >= '2020-01-01' 
               AND v2.Subtotal >= 0
               AND ISNULL(v2.EstadoCert, '') <> 'CA'
@@ -222,15 +230,15 @@ class DataManager:
             print(f"[*] Servicios entregados válidos obtenidos de vServicios700v2: {len(df_serv)} registros (excluyendo cancelados CA).")
 
             # 3. Leer vSistemaPatron (Relaciones Maestras M-M Sistemas-Patrones)
-            print("[*] Consultando [SCSAdmin].[vSistemaPatron]...")
-            cursor.execute("SELECT * FROM [SCS_NP].[SCSAdmin].[vSistemaPatron]")
+            print(f"[*] Consultando [{sc}].[vSistemaPatron]...")
+            cursor.execute(f"SELECT * FROM [{db}].[{sc}].[vSistemaPatron]")
             cols_mm = [c[0] for c in cursor.description]
             rows_mm = cursor.fetchall()
             df_mm = pd.DataFrame.from_records(rows_mm, columns=cols_mm)
 
             # 4. Leer vServicioSector (Asignación de CIS a Sectores Industriales/Sociales)
-            print("[*] Consultando [SCSAdmin].[vServicioSector]...")
-            cursor.execute("SELECT * FROM [SCS_NP].[SCSAdmin].[vServicioSector]")
+            print(f"[*] Consultando [{sc}].[vServicioSector]...")
+            cursor.execute(f"SELECT * FROM [{db}].[{sc}].[vServicioSector]")
             cols_sec = [c[0] for c in cursor.description]
             rows_sec = cursor.fetchall()
             df_sec = pd.DataFrame.from_records(rows_sec, columns=cols_sec)

@@ -65,6 +65,7 @@ export default function App() {
 
   // Modales y Estados de Control
   const [isTourOpen, setIsTourOpen] = useState(false);
+  const [sqlStatus, setSqlStatus] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState('');
@@ -187,6 +188,9 @@ export default function App() {
         if (sqlRes.ok) {
           const sData = await sqlRes.json();
           setSqlStatus(sData);
+          if (sData.scs_admin_enabled === false) {
+            setActiveTab('estrategia');
+          }
         }
       } catch (err) {
         console.error('Error cargando iniciales:', err);
@@ -429,6 +433,7 @@ export default function App() {
         lastUpdated={lastUpdated}
         onOpenTour={() => setIsTourOpen(true)}
         onLogout={handleLogout}
+        sqlStatus={sqlStatus}
       />
 
       {/* Indicador Visual Ejecutivo de Actualización de Datos en Tiempo Real */}

@@ -8,7 +8,8 @@ export default function Navbar({
   loading,
   lastUpdated,
   onOpenTour,
-  onLogout
+  onLogout,
+  sqlStatus
 }) {
   // Formatear hora de última sincronización asegurando indicación UTC-6
   const formatTimeUtc6 = (dtStr) => {
@@ -75,7 +76,9 @@ export default function Navbar({
           title="Conexión en vivo activa con la Base de Datos Institucional"
         >
           <CheckCircle size={14} color="#16a34a" />
-          <span style={{ fontWeight: 600 }}>Base de Datos en Vivo</span>
+          <span style={{ fontWeight: 600 }}>
+            {sqlStatus?.scs_admin_enabled === false ? 'Modo Estrategia (Independiente)' : 'Base de Datos en Vivo'}
+          </span>
         </div>
 
         {/* Botón Refrescar con fecha/hora de sincronización UTC-6 */}

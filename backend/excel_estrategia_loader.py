@@ -341,10 +341,10 @@ def sync_estrategia_to_sql(conn, parsed_data, schema='Estrategia'):
     }
 
 
-def export_estrategia_to_excel(conn, schema='Estrategia', scs_schema='SCSAdmin'):
+def export_estrategia_to_excel(conn, schema='Estrategia', scs_schema='SCSAdmin', scs_admin_enabled=True):
     """
     Genera un archivo Excel (.xlsx) en memoria (BytesIO) con los catálogos y
-    relaciones actuales desde [Estrategia] y [SCSAdmin].
+    relaciones actuales desde [Estrategia] (y [SCSAdmin] si está habilitado).
     """
     wb = openpyxl.Workbook()
     cursor = conn.cursor()
@@ -353,33 +353,64 @@ def export_estrategia_to_excel(conn, schema='Estrategia', scs_schema='SCSAdmin')
     ws1 = wb.active
     ws1.title = 'Relaciones Proyecto-SM-PN'
     ws1.append(['Cons. LT', 'Línea de Trabajo', 'Cons. P', 'Proyecto', 'Requiere SM/PN', 'SM Vinculado (Clave)', 'SM Vinculado (Nombre)', 'Acción SM', 'PN Vinculado (Clave)', 'PN Vinculado (Nombre)', 'Tipo Vínculo PN'])
-    cursor.execute(f"""
-        SELECT
-            lt.Consecutivo, lt.Nombre, p.Consecutivo, p.Nombre, p.RequiereSMPN,
-            sm.Clave, sm.Descripcion, COALESCE(ps.TipoAccionSM, ec.TipoAccionSM, ''),
-            pat.Clave, pat.Nombre, ISNULL(pp.TipoVinculo, '')
-        FROM [{schema}].[tcProyectos] p
-        LEFT JOIN [{schema}].[trLineaProyecto] lp ON p.IdProyecto = lp.IdProyecto
-        LEFT JOIN [{schema}].[tcLineasTrabajo] lt ON lp.IdLT = lt.IdLT
-        LEFT JOIN [{schema}].[trProyectoSistema] ps ON p.IdProyecto = ps.IdProyecto
-        LEFT JOIN [{scs_schema}].[tdSistemasReferencia] sm ON ps.IdtdSistemasReferencia = sm.IdtdSistemasReferencia
-        LEFT JOIN [{schema}].[tcCarteraInversionEquipos] ec ON ps.IdEquipoCartera = ec.IdEquipoCartera
-        LEFT JOIN [{schema}].[trProyectoPatron] pp ON p.IdProyecto = pp.IdProyecto
-        LEFT JOIN [{scs_schema}].[tcPatrones] pat ON pp.IdPatron = pat.IdPatron
-        WHERE p.Activo = 1
-        ORDER BY lt.Consecutivo, p.Consecutivo
-    """)
+    if scs_admin_enabled:
+        cursor.execute(f"""
+            SELECT
+                lt.Consecutivo, lt.Nombre, p.Consecutivo, p.Nombre, p.RequiereSMPN,
+                sm.Clave, sm.Descripcion, COALESCE(ps.TipoAccionSM, ec.TipoAccionSM, ''),
+                pat.Clave, pat.Nombre, ISNULL(pp.TipoVinculo, '')
+            FROM [{schema}].[tcProyectos] p
+            LEFT JOIN [{schema}].[trLineaProyecto] lp ON p.IdProyecto = lp.IdProyecto
+            LEFT JOIN [{schema}].[tcLineasTrabajo] lt ON lp.IdLT = lt.IdLT
+            LEFT JOIN [{schema}].[trProyectoSistema] ps ON p.IdProyecto = ps.IdProyecto
+            LEFT JOIN [{scs_schema}].[tdSistemasReferencia] sm ON ps.IdtdSistemasReferencia = sm.IdtdSistemasReferencia
+            LEFT JOIN [{schema}].[tcCarteraInversionEquipos] ec ON ps.IdEquipoCartera = ec.IdEquipoCartera
+            LEFT JOIN [{schema}].[trProyectoPatron] pp ON p.IdProyecto = pp.IdProyecto
+            LEFT JOIN [{scs_schema}].[tcPatrones] pat ON pp.IdPatron = pat.IdPatron
+            WHERE p.Activo = 1
+            ORDER BY lt.Consecutivo, p.Consecutivo
+        """)
+    else:
+        cursor.execute(f"""
+            SELECT
+                lt.Consecutivo, lt.Nombre, p.Consecutivo, p.Nombre, p.RequiereSMPN,
+                CASE WHEN ps.IdtdSistemasReferencia IS NOT NULL THEN CONCAT('SM-', ps.IdtdSistemasReferencia) ELSE '' END,
+                ISNULL(ec.NombreSistema, ''),
+                COALESCE(ps.TipoAccionSM, ec.TipoAccionSM, ''),
+                CASE WHEN pp.IdPatron IS NOT NULL THEN CONCAT('PN-', pp.IdPatron) ELSE '' END,
+                '',
+                ISNULL(pp.TipoVinculo, '')
+            FROM [{schema}].[tcProyectos] p
+            LEFT JOIN [{schema}].[trLineaProyecto] lp ON p.IdProyecto = lp.IdProyecto
+            LEFT JOIN [{schema}].[tcLineasTrabajo] lt ON lp.IdLT = lt.IdLT
+            LEFT JOIN [{schema}].[trProyectoSistema] ps ON p.IdProyecto = ps.IdProyecto
+            LEFT JOIN [{schema}].[tcCarteraInversionEquipos] ec ON ps.IdEquipoCartera = ec.IdEquipoCartera
+            LEFT JOIN [{schema}].[trProyectoPatron] pp ON p.IdProyecto = pp.IdProyecto
+            WHERE p.Activo = 1
+            ORDER BY lt.Consecutivo, p.Consecutivo
+        """)
     for row in cursor.fetchall():
         ws1.append([r if r is not None else '' for r in row])
 
     # Hoja 2: Cartera de Inversión y Clasificación SM
     ws2 = wb.create_sheet('Cartera Inversión SM')
     ws2.append(['Cartera', 'Cons.', 'Sistema Cartera', 'Tipo Acción SM', 'SM Actual (Clave)', 'SM Actual (Nombre)', 'Observaciones'])
-    cursor.execute(f"""
-        SELECT CodigoCartera, Consecutivo, NombreSistema, TipoAccionSM, ISNULL(SistemaActualClave, ''), ISNULL(SistemaActualNombre, ''), ISNULL(Observaciones, '')
-        FROM [{schema}].[vCarteraSistemaDetalle]
-        ORDER BY Consecutivo
-    """)
+    if scs_admin_enabled:
+        cursor.execute(f"""
+            SELECT CodigoCartera, Consecutivo, NombreSistema, TipoAccionSM, ISNULL(SistemaActualClave, ''), ISNULL(SistemaActualNombre, ''), ISNULL(Observaciones, '')
+            FROM [{schema}].[vCarteraSistemaDetalle]
+            ORDER BY Consecutivo
+        """)
+    else:
+        cursor.execute(f"""
+            SELECT ec.CodigoCartera, ec.Consecutivo, ec.NombreSistema, ec.TipoAccionSM,
+                   CASE WHEN cs.IdtdSistemasReferencia IS NOT NULL THEN CONCAT('SM-', cs.IdtdSistemasReferencia) ELSE '' END,
+                   '', ISNULL(ec.Observaciones, '')
+            FROM [{schema}].[tcCarteraInversionEquipos] ec
+            LEFT JOIN [{schema}].[trCarteraSistema] cs ON ec.IdEquipoCartera = cs.IdEquipoCartera
+            WHERE ec.Activo = 1
+            ORDER BY ec.Consecutivo
+        """)
     for row in cursor.fetchall():
         ws2.append([r if r is not None else '' for r in row])
 

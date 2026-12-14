@@ -148,13 +148,15 @@ class TestAuthAndEstrategia(unittest.TestCase):
             'SQL_DATABASE': 'DB_TEST',
             'SQL_USER': 'usr_test',
             'SQL_PASSWORD': 'pwd_test',
-            'SQL_SCHEMA_ESTRATEGIA': 'EstrategiaTest'
+            'SQL_SCHEMA_ESTRATEGIA': 'EstrategiaTest',
+            'SCS_ADMIN_ENABLED': 'false'
         }):
             conn = SQLServerConnector()
             self.assertEqual(conn.config['server'], 'db.ejemplo.com,1433')
             self.assertEqual(conn.config['database'], 'DB_TEST')
             self.assertEqual(conn.config['username'], 'usr_test')
             self.assertEqual(conn.config['schema_estrategia'], 'EstrategiaTest')
+            self.assertFalse(conn.config['scs_admin_enabled'])
 
 
 if __name__ == '__main__':
