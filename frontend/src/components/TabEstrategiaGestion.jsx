@@ -1,18 +1,160 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Compass, FolderKanban, Cpu, FileCheck2, Upload, Download,
-  Search, X, Save, Sparkles
+  Search, X, Save, Sparkles, Wrench, CheckSquare, Square
 } from 'lucide-react';
 
 const ACCION_LABELS = {
-  SIN_CLASIFICAR: { label: 'Sin clasificar', color: '#94a3b8', bg: 'rgba(148,163,184,0.15)' },
-  NUEVO_SM: { label: 'Nuevo SM', color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
-  REEMPLAZO_SM: { label: 'Reemplazo SM', color: '#f59e0b', bg: 'rgba(245,158,11,0.15)' },
-  MEJORA_SM: { label: 'Mejora SM', color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
+  SIN_CLASIFICAR: { label: 'Sin clasificar', color: '#64748b', bg: 'rgba(148,163,184,0.16)' },
+  NUEVO_SM: { label: 'Nuevo SM', color: '#2563eb', bg: 'rgba(59,130,246,0.15)' },
+  REEMPLAZO_SM: { label: 'Reemplazo SM', color: '#d97706', bg: 'rgba(245,158,11,0.16)' },
+  MEJORA_SM: { label: 'Mejora SM', color: '#059669', bg: 'rgba(16,185,129,0.16)' },
 };
 
+/**
+ * Selector múltiple intuitivo con buscador, lista de casillas y chips removibles (sin Ctrl+Click).
+ */
+function SearchableMultiSelector({
+  title,
+  placeholder = 'Buscar...',
+  items = [], // [{ id, label, sublabel }]
+  selectedIds = [],
+  onChange,
+  maxHeight = '170px',
+  emptyMessage = 'No hay elementos disponibles.'
+}) {
+  const [query, setQuery] = useState('');
+
+  const selectedSet = useMemo(() => new Set(selectedIds.map(Number)), [selectedIds]);
+
+  const filteredItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(
+      it => it.label.toLowerCase().includes(q) || (it.sublabel && it.sublabel.toLowerCase().includes(q))
+    );
+  }, [items, query]);
+
+  const selectedItems = useMemo(
+    () => items.filter(it => selectedSet.has(Number(it.id))),
+    [items, selectedSet]
+  );
+
+  const toggleItem = (id) => {
+    const numId = Number(id);
+    if (selectedSet.has(numId)) {
+      onChange(selectedIds.filter(x => Number(x) !== numId));
+    } else {
+      onChange([...selectedIds, numId]);
+    }
+  };
+
+  return (
+    <div style={{ marginBottom: '14px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+        <strong style={{ fontSize: '0.84rem' }}>{title}</strong>
+        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+          {selectedIds.length} seleccionado(s)
+        </span>
+      </div>
+
+      {/* Chips de elementos seleccionados con botón × para quitar fácil */}
+      {selectedItems.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+          {selectedItems.map(it => (
+            <span
+              key={it.id}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '3px 8px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 600,
+                background: 'var(--cenam-blue-light)', color: 'var(--cenam-blue)',
+                border: '1px solid var(--cenam-blue-border)'
+              }}
+            >
+              <span style={{ maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {it.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => toggleItem(it.id)}
+                title="Quitar relación"
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  color: 'inherit', padding: 0, display: 'flex', alignItems: 'center'
+                }}
+              >
+                <X size={13} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Buscador interno */}
+      <div className="est-search-box" style={{ marginBottom: '6px', padding: '5px 9px' }}>
+        <Search size={14} />
+        <input
+          type="text"
+          placeholder={placeholder}
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          style={{ fontSize: '0.8rem' }}
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery('')}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 0, display: 'flex' }}
+          >
+            <X size={13} />
+          </button>
+        )}
+      </div>
+
+      {/* Lista con checkboxes */}
+      <div style={{
+        maxHeight, overflowY: 'auto', border: '1px solid var(--border-color)',
+        borderRadius: '8px', background: 'var(--bg-secondary)'
+      }}>
+        {filteredItems.length === 0 ? (
+          <div style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            {items.length === 0 ? emptyMessage : 'Sin coincidencias para la búsqueda.'}
+          </div>
+        ) : (
+          filteredItems.map(it => {
+            const checked = selectedSet.has(Number(it.id));
+            return (
+              <div
+                key={it.id}
+                onClick={() => toggleItem(it.id)}
+                style={{
+                  display: 'flex', alignItems: 'flex-start', gap: '8px',
+                  padding: '7px 10px', cursor: 'pointer', fontSize: '0.8rem',
+                  borderBottom: '1px solid var(--border-color)',
+                  background: checked ? 'var(--cenam-blue-light)' : 'transparent',
+                  color: 'var(--text-primary)'
+                }}
+              >
+                <span style={{ marginTop: '2px', color: checked ? 'var(--cenam-blue)' : 'var(--text-muted)', flexShrink: 0 }}>
+                  {checked ? <CheckSquare size={15} /> : <Square size={15} />}
+                </span>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: checked ? 600 : 400 }}>{it.label}</div>
+                  {it.sublabel && (
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{it.sublabel}</div>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function TabEstrategiaGestion({ apiBase }) {
-  const [subTab, setSubTab] = useState('resumen'); // resumen | proyectos | cartera | convenios
+  const [subTab, setSubTab] = useState('resumen'); // resumen | proyectos | cartera | equipos | convenios
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
@@ -26,12 +168,25 @@ export default function TabEstrategiaGestion({ apiBase }) {
   // Filtros de Proyectos
   const [filtroLt, setFiltroLt] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('TODOS');
+  const [filtroProyConv, setFiltroProyConv] = useState('TODOS');
   const [searchProy, setSearchProy] = useState('');
 
   // Filtros de Cartera
   const [searchCartera, setSearchCartera] = useState('');
   const [filtroAccion, setFiltroAccion] = useState('TODAS');
+  const [filtroCarteraEquipos, setFiltroCarteraEquipos] = useState('TODOS');
   const [expandedCarteraId, setExpandedCarteraId] = useState(null);
+
+  // Filtros de Equipos / Componentes
+  const [searchEquipos, setSearchEquipos] = useState('');
+  const [filtroEqSistema, setFiltroEqSistema] = useState('');
+  const [filtroEqAccion, setFiltroEqAccion] = useState('TODAS');
+
+  // Filtros de Convenios
+  const [searchConv, setSearchConv] = useState('');
+  const [filtroConvEstatus, setFiltroConvEstatus] = useState('TODOS');
+  const [filtroConvTipo, setFiltroConvTipo] = useState('TODOS');
+  const [filtroConvVinc, setFiltroConvVinc] = useState('TODOS');
 
   // Editor de Proyecto
   const [editingProy, setEditingProy] = useState(null);
@@ -64,19 +219,16 @@ export default function TabEstrategiaGestion({ apiBase }) {
     setLoading(true);
     setError('');
     try {
-      const [rRes, cRes, catRes] = await Promise.all([
+      const [rRes, cRes, catRes, pRes, convRes] = await Promise.all([
         fetch(`${apiBase}/estrategia/resumen`),
         fetch(`${apiBase}/estrategia/cartera`),
-        fetch(`${apiBase}/estrategia/catalogos`)
+        fetch(`${apiBase}/estrategia/catalogos`),
+        fetch(`${apiBase}/estrategia/proyectos`),
+        fetch(`${apiBase}/estrategia/convenios`)
       ]);
       if (rRes.ok) setResumen(await rRes.json());
       if (cRes.ok) setCarteraData(await cRes.json());
       if (catRes.ok) setCatalogos(await catRes.json());
-
-      const [pRes, convRes] = await Promise.all([
-        fetch(`${apiBase}/estrategia/proyectos`),
-        fetch(`${apiBase}/estrategia/convenios`)
-      ]);
       if (pRes.ok) setProyectosData(await pRes.json());
       if (convRes.ok) setConveniosData(await convRes.json());
     } catch (e) {
@@ -89,6 +241,59 @@ export default function TabEstrategiaGestion({ apiBase }) {
   useEffect(() => {
     fetchAll();
   }, [fetchAll]);
+
+  // Lista plana de Equipos / Componentes con su Sistema de Cartera
+  const allEquiposList = useMemo(() => {
+    const out = [];
+    (carteraData.cartera || []).forEach(eq => {
+      (eq.componentes || []).forEach((comp, idx) => {
+        out.push({
+          key: `${eq.id_equipo}-${idx}`,
+          id_equipo: eq.id_equipo,
+          consecutivo_sistema: eq.consecutivo,
+          nombre_sistema: eq.nombre_sistema,
+          tipo_accion: eq.tipo_accion,
+          cantidad: comp.cantidad,
+          descripcion: comp.descripcion,
+          carteraObj: eq
+        });
+      });
+    });
+    return out;
+  }, [carteraData]);
+
+  // Opciones formateadas para los selectores buscables
+  const sistemasOptions = useMemo(() =>
+    (catalogos.sistemas_maestros || []).map(s => ({
+      id: s.id,
+      label: `${s.clave || 'SM'} - ${s.descripcion}`,
+      sublabel: s.direccion ? `Dirección ${s.direccion}` : ''
+    })), [catalogos.sistemas_maestros]
+  );
+
+  const carteraOptions = useMemo(() =>
+    (catalogos.cartera || []).map(c => ({
+      id: c.id,
+      label: `#${c.consecutivo} - ${c.nombre}`,
+      sublabel: `Vertiente: ${(ACCION_LABELS[c.tipo_accion] || ACCION_LABELS.SIN_CLASIFICAR).label}`
+    })), [catalogos.cartera]
+  );
+
+  const patronesOptions = useMemo(() =>
+    (catalogos.patrones_maestros || []).map(pt => ({
+      id: pt.id,
+      label: `${pt.clave} - ${pt.nombre}`,
+      sublabel: pt.direccion ? `Dirección ${pt.direccion}` : ''
+    })), [catalogos.patrones_maestros]
+  );
+
+  const proyectosOptions = useMemo(() =>
+    (proyectosData.proyectos || []).map(p => ({
+      id: p.id_proyecto,
+      label: `P${p.consecutivo} - ${p.nombre}`,
+      sublabel: (p.lineas_trabajo || []).map(lt => `LT ${lt.consecutivo}: ${lt.nombre}`).join(' | ')
+    })), [proyectosData.proyectos]
+  );
 
   const openProyectoEditor = (p) => {
     setEditingProy(p);
@@ -184,7 +389,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
       const data = await res.json();
       if (data.success) {
         setImportWarnings(data.stats?.warnings || []);
-        showToast(`Excel base sincronizado: ${data.stats?.proyectos || 0} proyectos, ${data.stats?.cartera_equipos || 0} equipos.`);
+        showToast(`Excel base sincronizado: ${data.stats?.proyectos || 0} proyectos, ${data.stats?.cartera_equipos || 0} sistemas.`);
         fetchAll();
       } else {
         setError(data.error || 'Error sincronizando Excel base');
@@ -207,7 +412,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
       const data = await res.json();
       if (data.success) {
         setImportWarnings(data.stats?.warnings || []);
-        showToast(`Excel sincronizado: ${data.stats?.proyectos || 0} proyectos, ${data.stats?.cartera_equipos || 0} equipos.`);
+        showToast(`Excel sincronizado: ${data.stats?.proyectos || 0} proyectos, ${data.stats?.cartera_equipos || 0} sistemas.`);
         fetchAll();
       } else {
         setError(data.error || 'Error importando Excel');
@@ -228,17 +433,49 @@ export default function TabEstrategiaGestion({ apiBase }) {
     if (filtroEstado === 'SOLO_SM' && !(nSm > 0 && nPn === 0)) return false;
     if (filtroEstado === 'SOLO_PN' && !(nSm === 0 && nPn > 0)) return false;
     if (filtroEstado === 'SIN_RELACION' && !(nSm === 0 && nPn === 0)) return false;
+    const nConv = (p.convenios || []).length;
+    if (filtroProyConv === 'CON_CONVENIO' && nConv === 0) return false;
+    if (filtroProyConv === 'SIN_CONVENIO' && nConv > 0) return false;
     return true;
   });
 
   const filteredCartera = (carteraData.cartera || []).filter((c) => {
     if (filtroAccion !== 'TODAS' && c.tipo_accion !== filtroAccion) return false;
+    const nComp = (c.componentes || []).length;
+    if (filtroCarteraEquipos === 'CON_EQUIPOS' && nComp === 0) return false;
+    if (filtroCarteraEquipos === 'SIN_EQUIPOS' && nComp > 0) return false;
     if (searchCartera) {
       const q = searchCartera.toLowerCase();
       const matchNombre = c.nombre_sistema.toLowerCase().includes(q);
       const matchSr = (c.texto_sr || '').toLowerCase().includes(q);
       const matchComp = (c.componentes || []).some(comp => comp.descripcion.toLowerCase().includes(q));
       if (!matchNombre && !matchSr && !matchComp) return false;
+    }
+    return true;
+  });
+
+  const filteredEquipos = allEquiposList.filter((item) => {
+    if (filtroEqSistema && String(item.id_equipo) !== String(filtroEqSistema)) return false;
+    if (filtroEqAccion !== 'TODAS' && item.tipo_accion !== filtroEqAccion) return false;
+    if (searchEquipos) {
+      const q = searchEquipos.toLowerCase();
+      if (!item.descripcion.toLowerCase().includes(q) && !item.nombre_sistema.toLowerCase().includes(q)) return false;
+    }
+    return true;
+  });
+
+  const filteredConvenios = (conveniosData.convenios || []).filter((c) => {
+    if (filtroConvEstatus !== 'TODOS' && c.estatus !== filtroConvEstatus) return false;
+    if (filtroConvTipo !== 'TODOS' && c.tipo !== filtroConvTipo) return false;
+    const nProy = (c.proyectos || []).length;
+    if (filtroConvVinc === 'CON_PROYECTOS' && nProy === 0) return false;
+    if (filtroConvVinc === 'SIN_PROYECTOS' && nProy > 0) return false;
+    if (searchConv) {
+      const q = searchConv.toLowerCase();
+      const matchFolio = (c.folio || '').toLowerCase().includes(q);
+      const matchInst = (c.institucion || '').toLowerCase().includes(q);
+      const matchProy = (c.proyectos || []).some(pr => pr.nombre.toLowerCase().includes(q));
+      if (!matchFolio && !matchInst && !matchProy) return false;
     }
     return true;
   });
@@ -252,9 +489,10 @@ export default function TabEstrategiaGestion({ apiBase }) {
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {[
             { id: 'resumen', label: 'Visión Gerencial', icon: Compass },
-            { id: 'proyectos', label: `Proyectos ↔ SM / PN (${proyectosData.total})`, icon: FolderKanban },
-            { id: 'cartera', label: `Cartera 2610K2H0001 (${carteraData.total})`, icon: Cpu },
-            { id: 'convenios', label: `Convenios & Excel (${conveniosData.total})`, icon: FileCheck2 }
+            { id: 'proyectos', label: `Proyectos (${proyectosData.total})`, icon: FolderKanban },
+            { id: 'cartera', label: `Cartera SM (${carteraData.total})`, icon: Cpu },
+            { id: 'equipos', label: `Equipos (${allEquiposList.length})`, icon: Wrench },
+            { id: 'convenios', label: `Convenios (${conveniosData.total})`, icon: FileCheck2 }
           ].map(t => {
             const Icon = t.icon;
             const active = subTab === t.id;
@@ -277,6 +515,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
             type="button"
             onClick={handleSyncDefaultExcel}
             className="est-btn-secondary"
+            disabled={loading}
           >
             Sincronizar Excel base
           </button>
@@ -319,12 +558,12 @@ export default function TabEstrategiaGestion({ apiBase }) {
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '16px' }}>
             <div className="glass-card" style={{ padding: '16px' }}>
-              <div style={{ fontSize: '0.78rem', opacity: 0.75 }}>Cartera de Inversión (2610K2H0001)</div>
+              <div style={{ fontSize: '0.78rem', opacity: 0.75 }}>Cartera 2610K2H0001</div>
               <div style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '4px' }}>
                 {kpis.total_cartera || 0} Sistemas
               </div>
               <div style={{ fontSize: '0.75rem', opacity: 0.7 }}>
-                Sin clasificar: {kpis.cartera_por_accion?.SIN_CLASIFICAR || 0}
+                {allEquiposList.length} equipos/componentes &bull; {kpis.cartera_por_accion?.SIN_CLASIFICAR || 0} sin clasificar
               </div>
             </div>
             <div className="glass-card" style={{ padding: '16px' }}>
@@ -339,13 +578,13 @@ export default function TabEstrategiaGestion({ apiBase }) {
             <div className="glass-card" style={{ padding: '16px' }}>
               <div style={{ fontSize: '0.78rem', opacity: 0.75 }}>Vertientes Cartera SM</div>
               <div style={{ fontSize: '0.92rem', fontWeight: 600, marginTop: '6px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                <span style={{ color: '#3b82f6' }}>Nuevos: {kpis.cartera_por_accion?.NUEVO_SM || 0}</span>
+                <span style={{ color: '#2563eb' }}>Nuevos: {kpis.cartera_por_accion?.NUEVO_SM || 0}</span>
                 <span>&bull;</span>
-                <span style={{ color: '#f59e0b' }}>Reemplazo: {kpis.cartera_por_accion?.REEMPLAZO_SM || 0}</span>
+                <span style={{ color: '#d97706' }}>Reemplazo: {kpis.cartera_por_accion?.REEMPLAZO_SM || 0}</span>
                 <span>&bull;</span>
-                <span style={{ color: '#10b981' }}>Mejora: {kpis.cartera_por_accion?.MEJORA_SM || 0}</span>
+                <span style={{ color: '#059669' }}>Mejora: {kpis.cartera_por_accion?.MEJORA_SM || 0}</span>
               </div>
-              <div style={{ fontSize: '0.75rem', color: kpis.nuevos_sm_sin_pn > 0 ? '#f59e0b' : 'inherit', marginTop: '4px' }}>
+              <div style={{ fontSize: '0.75rem', color: kpis.nuevos_sm_sin_pn > 0 ? '#d97706' : 'inherit', marginTop: '4px' }}>
                 Nuevos SM sin PN asignado: {kpis.nuevos_sm_sin_pn || 0}
               </div>
             </div>
@@ -400,7 +639,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Buscar proyecto..."
+                placeholder="Buscar proyecto por # o nombre..."
                 value={searchProy}
                 onChange={e => setSearchProy(e.target.value)}
               />
@@ -408,16 +647,25 @@ export default function TabEstrategiaGestion({ apiBase }) {
             <select value={filtroLt} onChange={e => setFiltroLt(e.target.value)} className="est-select">
               <option value="">Todas las Líneas de Trabajo</option>
               {catalogos.lineas_trabajo.map(lt => (
-                <option key={lt.id} value={lt.id}>{lt.consecutivo}. {lt.nombre.slice(0, 60)}</option>
+                <option key={lt.id} value={lt.id}>{lt.consecutivo}. {lt.nombre.slice(0, 55)}</option>
               ))}
             </select>
             <select value={filtroEstado} onChange={e => setFiltroEstado(e.target.value)} className="est-select">
-              <option value="TODOS">Todos los estados</option>
+              <option value="TODOS">Todos los estados SM/PN</option>
               <option value="CON_SM_Y_PN">Con SM y PN</option>
               <option value="SOLO_SM">Solo SM (sin PN)</option>
               <option value="SOLO_PN">Solo PN (sin SM)</option>
               <option value="SIN_RELACION">Sin SM ni PN</option>
             </select>
+            <select value={filtroProyConv} onChange={e => setFiltroProyConv(e.target.value)} className="est-select">
+              <option value="TODOS">Convenios: Todos</option>
+              <option value="CON_CONVENIO">Con convenio ligado</option>
+              <option value="SIN_CONVENIO">Sin convenio</option>
+            </select>
+          </div>
+
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
+            Mostrando <strong>{filteredProyectos.length}</strong> de {proyectosData.total} proyectos
           </div>
 
           <div style={{ overflowX: 'auto' }}>
@@ -429,6 +677,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
                   <th style={{ padding: '8px' }}>Línea(s) de Trabajo</th>
                   <th style={{ padding: '8px' }}>Sistemas (SM)</th>
                   <th style={{ padding: '8px' }}>Patrones (PN)</th>
+                  <th style={{ padding: '8px' }}>Convenios</th>
                   <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>
                 </tr>
               </thead>
@@ -436,7 +685,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
                 {filteredProyectos.map(p => (
                   <tr key={p.id_proyecto} style={{ borderBottom: '1px solid var(--border-color)' }}>
                     <td style={{ padding: '8px', fontWeight: 600 }}>{p.consecutivo}</td>
-                    <td style={{ padding: '8px', maxWidth: '340px' }}>
+                    <td style={{ padding: '8px', maxWidth: '320px' }}>
                       {p.nombre}
                       {!p.requiere_sm_pn && <span style={{ marginLeft: '6px', fontSize: '0.72rem', opacity: 0.7 }}>(No requiere SM/PN)</span>}
                     </td>
@@ -451,6 +700,11 @@ export default function TabEstrategiaGestion({ apiBase }) {
                     <td style={{ padding: '8px' }}>
                       {p.patrones.length === 0 ? <span style={{ opacity: 0.5 }}>0 PN</span> : p.patrones.map((pt, idx) => (
                         <div key={idx} style={{ fontSize: '0.76rem' }}>&bull; {pt.clave || pt.nombre}</div>
+                      ))}
+                    </td>
+                    <td style={{ padding: '8px', fontSize: '0.76rem' }}>
+                      {(p.convenios || []).length === 0 ? <span style={{ opacity: 0.5 }}>0</span> : p.convenios.map((cv, idx) => (
+                        <div key={idx}>&bull; {cv.folio}</div>
                       ))}
                     </td>
                     <td style={{ padding: '8px', textAlign: 'right' }}>
@@ -474,7 +728,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Buscar sistema o componente en cartera 2610K2H0001..."
+                placeholder="Buscar sistema, SR o componente en cartera 2610K2H0001..."
                 value={searchCartera}
                 onChange={e => setSearchCartera(e.target.value)}
               />
@@ -486,6 +740,15 @@ export default function TabEstrategiaGestion({ apiBase }) {
               <option value="REEMPLAZO_SM">Reemplazo SM</option>
               <option value="MEJORA_SM">Mejora SM</option>
             </select>
+            <select value={filtroCarteraEquipos} onChange={e => setFiltroCarteraEquipos(e.target.value)} className="est-select">
+              <option value="TODOS">Desglose: Todos</option>
+              <option value="CON_EQUIPOS">Con equipos desglosados</option>
+              <option value="SIN_EQUIPOS">Sin equipos desglosados</option>
+            </select>
+          </div>
+
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
+            Mostrando <strong>{filteredCartera.length}</strong> de {carteraData.total} sistemas
           </div>
 
           <div style={{ overflowX: 'auto' }}>
@@ -515,7 +778,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
                             <button
                               type="button"
                               onClick={() => setExpandedCarteraId(isExpanded ? null : eq.id_equipo)}
-                              style={{ marginTop: '4px', padding: '2px 8px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--accent-primary)', cursor: 'pointer', fontSize: '0.73rem', fontWeight: 600 }}
+                              style={{ marginTop: '4px', padding: '2px 8px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-tertiary)', color: 'var(--cenam-blue)', cursor: 'pointer', fontSize: '0.73rem', fontWeight: 600 }}
                             >
                               {isExpanded ? 'Ocultar' : 'Ver'} equipos ({comps.length})
                             </button>
@@ -535,7 +798,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
                               {eq.texto_sr.includes('\n') && <span> (+{eq.texto_sr.split('\n').length - 1} más)</span>}
                             </div>
                           ) : eq.sugerencias_sm.length > 0 ? (
-                            <div style={{ color: '#3b82f6' }}>
+                            <div style={{ color: 'var(--cenam-blue)' }}>
                               <Sparkles size={12} style={{ marginRight: '4px' }} />
                               Sugerencia: {eq.sugerencias_sm[0].descripcion}
                             </div>
@@ -547,7 +810,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
                           {eq.patrones_proyectados.length > 0
                             ? eq.patrones_proyectados.map((p, i) => <div key={i}>&bull; {p.clave}</div>)
                             : eq.tipo_accion === 'NUEVO_SM'
-                              ? <span style={{ color: '#f59e0b' }}>Pendiente de PN</span>
+                              ? <span style={{ color: '#d97706' }}>Pendiente de PN</span>
                               : <span style={{ opacity: 0.5 }}>Heredado / N/A</span>}
                         </td>
                         <td style={{ padding: '8px', textAlign: 'right' }}>
@@ -577,58 +840,164 @@ export default function TabEstrategiaGestion({ apiBase }) {
         </div>
       )}
 
-      {/* SUBTAB 4: CONVENIOS */}
-      {subTab === 'convenios' && (
-        <div className="glass-card" style={{ padding: '20px', overflowX: 'auto' }}>
-          <h3 style={{ margin: '0 0 12px 0', fontSize: '1rem' }}>Convenios Vigentes 2026 y En Proceso</h3>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
-                <th style={{ padding: '8px' }}>Folio</th>
-                <th style={{ padding: '8px' }}>Tipo</th>
-                <th style={{ padding: '8px' }}>Institución</th>
-                <th style={{ padding: '8px' }}>Estatus</th>
-                <th style={{ padding: '8px' }}>Inicio</th>
-                <th style={{ padding: '8px' }}>Fin</th>
-                <th style={{ padding: '8px' }}>Proyectos vinculados</th>
-                <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(conveniosData.convenios || []).map(c => (
-                <tr key={c.id_convenio} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                  <td style={{ padding: '8px', fontWeight: 600 }}>{c.folio}</td>
-                  <td style={{ padding: '8px' }}>{c.tipo}</td>
-                  <td style={{ padding: '8px' }}>{c.institucion}</td>
-                  <td style={{ padding: '8px' }}>
-                    <span style={{
-                      padding: '2px 8px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 600,
-                      background: c.estatus === 'VIGENTE' ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)',
-                      color: c.estatus === 'VIGENTE' ? '#10b981' : '#f59e0b'
-                    }}>
-                      {c.estatus}
-                    </span>
-                  </td>
-                  <td style={{ padding: '8px' }}>{c.fecha_inicio || '—'}</td>
-                  <td style={{ padding: '8px' }}>{c.fecha_fin || '—'}</td>
-                  <td style={{ padding: '8px', fontSize: '0.76rem' }}>
-                    {(c.proyectos || []).length === 0 ? <span style={{ opacity: 0.5 }}>0 proyectos</span> : c.proyectos.map((pr, idx) => (
-                      <div key={idx}>&bull; P{pr.consecutivo}: {pr.nombre.slice(0, 45)}</div>
-                    ))}
-                  </td>
-                  <td style={{ padding: '8px', textAlign: 'right' }}>
-                    <button type="button" onClick={() => openConvenioEditor(c)} className="est-btn-secondary">
-                      Ligar Proyectos
-                    </button>
-                  </td>
-                </tr>
+      {/* SUBTAB 4: LISTA DE EQUIPOS / COMPONENTES Y SU SISTEMA DE CARTERA */}
+      {subTab === 'equipos' && (
+        <div className="glass-card" style={{ padding: '20px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
+            <div className="est-search-box">
+              <Search size={15} />
+              <input
+                type="text"
+                placeholder="Buscar equipo, marca, modelo o sistema de cartera..."
+                value={searchEquipos}
+                onChange={e => setSearchEquipos(e.target.value)}
+              />
+            </div>
+            <select value={filtroEqSistema} onChange={e => setFiltroEqSistema(e.target.value)} className="est-select" style={{ maxWidth: '340px' }}>
+              <option value="">Todos los Sistemas de Cartera ({carteraData.total})</option>
+              {(carteraData.cartera || []).map(c => (
+                <option key={c.id_equipo} value={c.id_equipo}>#{c.consecutivo} - {c.nombre_sistema.slice(0, 60)}</option>
               ))}
-            </tbody>
-          </table>
+            </select>
+            <select value={filtroEqAccion} onChange={e => setFiltroEqAccion(e.target.value)} className="est-select">
+              <option value="TODAS">Todas las vertientes</option>
+              <option value="SIN_CLASIFICAR">Sin clasificar</option>
+              <option value="NUEVO_SM">Nuevo SM</option>
+              <option value="REEMPLAZO_SM">Reemplazo SM</option>
+              <option value="MEJORA_SM">Mejora SM</option>
+            </select>
+          </div>
+
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
+            Mostrando <strong>{filteredEquipos.length}</strong> de {allEquiposList.length} equipos/componentes
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
+                  <th style={{ padding: '8px', textAlign: 'center' }}>Cant.</th>
+                  <th style={{ padding: '8px' }}>Equipo / Componente</th>
+                  <th style={{ padding: '8px' }}>Sistema de Cartera (2610K2H0001)</th>
+                  <th style={{ padding: '8px' }}>Vertiente</th>
+                  <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredEquipos.map(item => {
+                  const badge = ACCION_LABELS[item.tipo_accion] || ACCION_LABELS.SIN_CLASIFICAR;
+                  return (
+                    <tr key={item.key} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                      <td style={{ padding: '8px', textAlign: 'center', fontWeight: 700 }}>{item.cantidad}</td>
+                      <td style={{ padding: '8px', maxWidth: '380px' }}>{item.descripcion}</td>
+                      <td style={{ padding: '8px', maxWidth: '340px', fontSize: '0.8rem' }}>
+                        <strong>#{item.consecutivo_sistema}</strong> &bull; {item.nombre_sistema}
+                      </td>
+                      <td style={{ padding: '8px' }}>
+                        <span style={{ padding: '3px 8px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 600, color: badge.color, background: badge.bg }}>
+                          {badge.label}
+                        </span>
+                      </td>
+                      <td style={{ padding: '8px', textAlign: 'right' }}>
+                        <button type="button" onClick={() => openCarteraEditor(item.carteraObj)} className="est-btn-secondary">
+                          Clasificar Sistema
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
-      {/* MODAL EDITOR DE PROYECTO */}
+      {/* SUBTAB 5: CONVENIOS */}
+      {subTab === 'convenios' && (
+        <div className="glass-card" style={{ padding: '20px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
+            <div className="est-search-box">
+              <Search size={15} />
+              <input
+                type="text"
+                placeholder="Buscar convenio por folio, institución o proyecto..."
+                value={searchConv}
+                onChange={e => setSearchConv(e.target.value)}
+              />
+            </div>
+            <select value={filtroConvEstatus} onChange={e => setFiltroConvEstatus(e.target.value)} className="est-select">
+              <option value="TODOS">Todos los estatus</option>
+              <option value="VIGENTE">Vigente</option>
+              <option value="EN_PROCESO">En proceso</option>
+            </select>
+            <select value={filtroConvTipo} onChange={e => setFiltroConvTipo(e.target.value)} className="est-select">
+              <option value="TODOS">Todos los tipos</option>
+              <option value="CGC">CGC</option>
+              <option value="CEC">CEC</option>
+              <option value="CM">CM</option>
+              <option value="EXTERNO">Externo</option>
+            </select>
+            <select value={filtroConvVinc} onChange={e => setFiltroConvVinc(e.target.value)} className="est-select">
+              <option value="TODOS">Vinculación: Todos</option>
+              <option value="CON_PROYECTOS">Con proyectos ligados</option>
+              <option value="SIN_PROYECTOS">Sin proyectos ligados</option>
+            </select>
+          </div>
+
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
+            Mostrando <strong>{filteredConvenios.length}</strong> de {conveniosData.total} convenios
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
+                  <th style={{ padding: '8px' }}>Folio</th>
+                  <th style={{ padding: '8px' }}>Tipo</th>
+                  <th style={{ padding: '8px' }}>Institución</th>
+                  <th style={{ padding: '8px' }}>Estatus</th>
+                  <th style={{ padding: '8px' }}>Inicio</th>
+                  <th style={{ padding: '8px' }}>Fin</th>
+                  <th style={{ padding: '8px' }}>Proyectos vinculados</th>
+                  <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredConvenios.map(c => (
+                  <tr key={c.id_convenio} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                    <td style={{ padding: '8px', fontWeight: 600 }}>{c.folio}</td>
+                    <td style={{ padding: '8px' }}>{c.tipo}</td>
+                    <td style={{ padding: '8px' }}>{c.institucion}</td>
+                    <td style={{ padding: '8px' }}>
+                      <span style={{
+                        padding: '2px 8px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 600,
+                        background: c.estatus === 'VIGENTE' ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)',
+                        color: c.estatus === 'VIGENTE' ? '#059669' : '#d97706'
+                      }}>
+                        {c.estatus}
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px' }}>{c.fecha_inicio || '—'}</td>
+                    <td style={{ padding: '8px' }}>{c.fecha_fin || '—'}</td>
+                    <td style={{ padding: '8px', fontSize: '0.76rem' }}>
+                      {(c.proyectos || []).length === 0 ? <span style={{ opacity: 0.5 }}>0 proyectos</span> : c.proyectos.map((pr, idx) => (
+                        <div key={idx}>&bull; P{pr.consecutivo}: {pr.nombre.slice(0, 45)}</div>
+                      ))}
+                    </td>
+                    <td style={{ padding: '8px', textAlign: 'right' }}>
+                      <button type="button" onClick={() => openConvenioEditor(c)} className="est-btn-secondary">
+                        Ligar Proyectos
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDITOR DE PROYECTO (SELECTOR INTUITIVO CON BÚSQUEDA Y CHIPS) */}
       {editingProy && (
         <div className="est-modal-backdrop">
           <div className="est-modal-card">
@@ -638,57 +1007,41 @@ export default function TabEstrategiaGestion({ apiBase }) {
             </div>
             <p style={{ fontSize: '0.84rem', opacity: 0.85, marginTop: 0 }}>{editingProy.nombre}</p>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px', fontSize: '0.85rem' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px', fontSize: '0.85rem', cursor: 'pointer' }}>
               <input type="checkbox" checked={editRequiere} onChange={e => setEditRequiere(e.target.checked)} />
               Este proyecto requiere trazabilidad a SM / PN
             </label>
 
-            <div style={{ marginBottom: '14px' }}>
-              <strong style={{ fontSize: '0.84rem' }}>Sistemas de Medición Actuales (Ctrl+Click para múltiples):</strong>
-              <select
-                multiple
-                value={editSistemasIds.map(String)}
-                onChange={e => setEditSistemasIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                className="est-select"
-                style={{ width: '100%', height: '120px', marginTop: '6px' }}
-              >
-                {catalogos.sistemas_maestros.map(s => (
-                  <option key={s.id} value={s.id}>{s.clave} - {s.descripcion}</option>
-                ))}
-              </select>
-            </div>
+            <SearchableMultiSelector
+              title="Sistemas de Medición Actuales (SCSAdmin)"
+              placeholder="Buscar SM actual por clave o nombre..."
+              items={sistemasOptions}
+              selectedIds={editSistemasIds}
+              onChange={setEditSistemasIds}
+              maxHeight="130px"
+              emptyMessage="Catálogo de SM actuales no cargado aún (SCSAdmin desconectado)."
+            />
 
-            <div style={{ marginBottom: '14px' }}>
-              <strong style={{ fontSize: '0.84rem' }}>Sistemas de Cartera 2610K2H0001 (Ctrl+Click para múltiples):</strong>
-              <select
-                multiple
-                value={editCarteraIds.map(String)}
-                onChange={e => setEditCarteraIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                className="est-select"
-                style={{ width: '100%', height: '100px', marginTop: '6px' }}
-              >
-                {catalogos.cartera.map(c => (
-                  <option key={c.id} value={c.id}>{c.consecutivo}. {c.nombre} [{c.tipo_accion}]</option>
-                ))}
-              </select>
-            </div>
+            <SearchableMultiSelector
+              title="Sistemas de Cartera 2610K2H0001"
+              placeholder="Buscar sistema en cartera..."
+              items={carteraOptions}
+              selectedIds={editCarteraIds}
+              onChange={setEditCarteraIds}
+              maxHeight="130px"
+            />
 
-            <div style={{ marginBottom: '14px' }}>
-              <strong style={{ fontSize: '0.84rem' }}>Patrones Nacionales (PN) Directos (Ctrl+Click para múltiples):</strong>
-              <select
-                multiple
-                value={editPatronesIds.map(String)}
-                onChange={e => setEditPatronesIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                className="est-select"
-                style={{ width: '100%', height: '120px', marginTop: '6px' }}
-              >
-                {catalogos.patrones_maestros.map(pt => (
-                  <option key={pt.id} value={pt.id}>{pt.clave} - {pt.nombre}</option>
-                ))}
-              </select>
-            </div>
+            <SearchableMultiSelector
+              title="Patrones Nacionales (PN) Directos"
+              placeholder="Buscar patrón nacional por clave o nombre..."
+              items={patronesOptions}
+              selectedIds={editPatronesIds}
+              onChange={setEditPatronesIds}
+              maxHeight="130px"
+              emptyMessage="Catálogo de PN no cargado aún (SCSAdmin desconectado)."
+            />
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
               <button type="button" onClick={() => setEditingProy(null)} className="est-btn-secondary">Cancelar</button>
               <button type="button" onClick={saveProyectoRelaciones} className="est-btn-primary">
                 <Save size={15} /> Guardar Relaciones
@@ -729,7 +1082,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
                         if (carAccion === 'SIN_CLASIFICAR' || carAccion === 'NUEVO_SM') setCarAccion('MEJORA_SM');
                         setCarSistemasIds(prev => prev.includes(sg.id) ? prev : [...prev, sg.id]);
                       }}
-                      style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid rgba(59,130,246,0.4)', background: 'rgba(59,130,246,0.1)', color: '#3b82f6', cursor: 'pointer', fontSize: '0.74rem' }}
+                      className="est-btn-secondary"
+                      style={{ fontSize: '0.74rem', padding: '4px 8px' }}
                     >
                       + {sg.clave} {sg.descripcion}
                     </button>
@@ -749,38 +1103,28 @@ export default function TabEstrategiaGestion({ apiBase }) {
             </div>
 
             {(carAccion === 'REEMPLAZO_SM' || carAccion === 'MEJORA_SM') && (
-              <div style={{ marginBottom: '14px' }}>
-                <strong style={{ fontSize: '0.84rem' }}>SM actual(es) que reemplaza o mejora:</strong>
-                <select
-                  multiple
-                  value={carSistemasIds.map(String)}
-                  onChange={e => setCarSistemasIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                  className="est-select"
-                  style={{ width: '100%', height: '110px', marginTop: '6px' }}
-                >
-                  {catalogos.sistemas_maestros.map(s => (
-                    <option key={s.id} value={s.id}>{s.clave} - {s.descripcion}</option>
-                  ))}
-                </select>
-              </div>
+              <SearchableMultiSelector
+                title="SM actual(es) que reemplaza o mejora"
+                placeholder="Buscar SM actual..."
+                items={sistemasOptions}
+                selectedIds={carSistemasIds}
+                onChange={setCarSistemasIds}
+                maxHeight="130px"
+                emptyMessage="Catálogo de SM actuales no cargado aún (SCSAdmin desconectado)."
+              />
             )}
 
-            <div style={{ marginBottom: '14px' }}>
-              <strong style={{ fontSize: '0.84rem' }}>PN Proyectado (opcional en Nuevo SM):</strong>
-              <select
-                multiple
-                value={carPatronesIds.map(String)}
-                onChange={e => setCarPatronesIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                className="est-select"
-                style={{ width: '100%', height: '110px', marginTop: '6px' }}
-              >
-                {catalogos.patrones_maestros.map(pt => (
-                  <option key={pt.id} value={pt.id}>{pt.clave} - {pt.nombre}</option>
-                ))}
-              </select>
-            </div>
+            <SearchableMultiSelector
+              title="PN Proyectado (opcional en Nuevo SM)"
+              placeholder="Buscar patrón nacional..."
+              items={patronesOptions}
+              selectedIds={carPatronesIds}
+              onChange={setCarPatronesIds}
+              maxHeight="130px"
+              emptyMessage="Catálogo de PN no cargado aún (SCSAdmin desconectado)."
+            />
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
               <button type="button" onClick={() => setEditingCartera(null)} className="est-btn-secondary">Cancelar</button>
               <button type="button" onClick={saveCarteraClasificacion} className="est-btn-primary">
                 <Save size={15} /> Guardar Clasificación
@@ -789,7 +1133,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
           </div>
         </div>
       )}
-      {/* MODAL EDITOR DE CONVENIO */}
+
+      {/* MODAL EDITOR DE CONVENIO (BÚSQUEDA DE PROYECTOS + QUITAR LIGAS FÁCIL) */}
       {editingConvenio && (
         <div className="est-modal-backdrop">
           <div className="est-modal-card">
@@ -799,22 +1144,16 @@ export default function TabEstrategiaGestion({ apiBase }) {
             </div>
             <p style={{ fontSize: '0.84rem', opacity: 0.85, marginTop: 0 }}>{editingConvenio.institucion}</p>
 
-            <div style={{ marginBottom: '14px' }}>
-              <strong style={{ fontSize: '0.84rem' }}>Proyectos vinculados (Ctrl+Click para múltiples):</strong>
-              <select
-                multiple
-                value={convProyectosIds.map(String)}
-                onChange={e => setConvProyectosIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                className="est-select"
-                style={{ width: '100%', height: '180px', marginTop: '6px' }}
-              >
-                {(proyectosData.proyectos || []).map(p => (
-                  <option key={p.id_proyecto} value={p.id_proyecto}>{p.consecutivo}. {p.nombre}</option>
-                ))}
-              </select>
-            </div>
+            <SearchableMultiSelector
+              title="Proyectos vinculados al convenio"
+              placeholder="Buscar proyecto por número, nombre o línea de trabajo..."
+              items={proyectosOptions}
+              selectedIds={convProyectosIds}
+              onChange={setConvProyectosIds}
+              maxHeight="240px"
+            />
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
               <button type="button" onClick={() => setEditingConvenio(null)} className="est-btn-secondary">Cancelar</button>
               <button type="button" onClick={saveConvenioRelaciones} className="est-btn-primary">
                 <Save size={15} /> Guardar Vínculos
