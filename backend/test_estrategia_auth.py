@@ -158,6 +158,21 @@ class TestAuthAndEstrategia(unittest.TestCase):
             self.assertEqual(conn.config['schema_estrategia'], 'EstrategiaTest')
             self.assertFalse(conn.config['scs_admin_enabled'])
 
+    def test_09_backup_catalogs_loaded(self):
+        from data_manager import DataManager
+        backup_xlsx = os.path.abspath(os.path.join(BASE_DIR, '..', 'SistemasServicios_PN_SQL 1.xlsx'))
+        if not os.path.exists(backup_xlsx):
+            self.skipTest('Respaldo SistemasServicios_PN_SQL 1.xlsx no presente')
+        dm_test = DataManager.__new__(DataManager)
+        dm_test.sistemas_maestros = []
+        dm_test.patrones_maestros = []
+        ok = dm_test.load_backup_sm_pn_catalogs()
+        self.assertTrue(ok)
+        self.assertGreaterEqual(len(dm_test.sistemas_maestros), 150)
+        self.assertGreaterEqual(len(dm_test.patrones_maestros), 50)
+        self.assertTrue(all('id' in s and 'descripcion' in s for s in dm_test.sistemas_maestros))
+        self.assertTrue(all('id' in p and 'clave' in p for p in dm_test.patrones_maestros))
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

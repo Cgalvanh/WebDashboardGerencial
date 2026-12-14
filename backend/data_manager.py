@@ -137,13 +137,80 @@ class DataManager:
         except Exception as e:
             print(f"[!] Error leyendo catálogos de Excel: {e}")
 
+    def load_backup_sm_pn_catalogs(self):
+        """
+        Carga Cat_tdSistemasReferencia y Cat_tcPatrones desde el respaldo local
+        'SistemasServicios_PN_SQL 1.xlsx' cuando SCSAdmin no está disponible.
+        """
+        candidates = [
+            os.path.abspath(os.path.join(BASE_DIR, '..', 'SistemasServicios_PN_SQL 1.xlsx')),
+            os.path.join(BASE_DIR, 'data', 'SistemasServicios_PN_SQL 1.xlsx')
+        ]
+        backup_path = next((p for p in candidates if os.path.exists(p)), None)
+        if not backup_path:
+            print("[!] Respaldo SistemasServicios_PN_SQL 1.xlsx no encontrado.")
+            return False
+
+        try:
+            xl = pd.ExcelFile(backup_path)
+            if 'Cat_tdSistemasReferencia' in xl.sheet_names:
+                df_sm = xl.parse('Cat_tdSistemasReferencia').fillna('')
+                sistemas = []
+                for _, row in df_sm.iterrows():
+                    activo = str(row.get('Activo', '1')).strip().lower()
+                    if activo not in ('1', 'true', '1.0', 'si', 'sí'):
+                        continue
+                    id_sm = row.get('IdtdSistemasReferencia')
+                    if id_sm == '' or id_sm is None:
+                        continue
+                    sistemas.append({
+                        'id': int(float(id_sm)),
+                        'clave': str(row.get('Clave', '')).strip(),
+                        'descripcion': str(row.get('Descripcion', '')).strip(),
+                        'direccion': str(row.get('Direccion', '') or row.get('Area', '')).strip()
+                    })
+                sistemas.sort(key=lambda x: x['descripcion'])
+                self.sistemas_maestros = sistemas
+                self.sistemas_activos_ids = set(s['id'] for s in sistemas)
+                self.sistemas_activos_claves = set(s['clave'].lower() for s in sistemas if s['clave'])
+                self.sistemas_activos_nombres = set(s['descripcion'].lower() for s in sistemas if s['descripcion'])
+
+            if 'Cat_tcPatrones' in xl.sheet_names:
+                df_pn = xl.parse('Cat_tcPatrones').fillna('')
+                patrones = []
+                for _, row in df_pn.iterrows():
+                    estado = str(row.get('IdEstado', '1')).strip()
+                    if estado not in ('1', '1.0'):
+                        continue
+                    id_pn = row.get('IdPatron')
+                    if id_pn == '' or id_pn is None:
+                        continue
+                    patrones.append({
+                        'id': int(float(id_pn)),
+                        'clave': str(row.get('Clave', '')).strip(),
+                        'nombre': str(row.get('Nombre', '')).strip(),
+                        'direccion': str(row.get('Direccion', '') or row.get('Area', '')).strip()
+                    })
+                patrones.sort(key=lambda x: x['clave'])
+                self.patrones_maestros = patrones
+                self.patrones_activos_ids = set(p['id'] for p in patrones)
+                self.patrones_activos_claves = set(p['clave'].lower() for p in patrones if p['clave'])
+                self.patrones_activos_nombres = set(p['nombre'].lower() for p in patrones if p['nombre'])
+
+            print(f"[*] Catálogos de respaldo cargados: {len(self.sistemas_maestros)} SM, {len(self.patrones_maestros)} PN.")
+            return True
+        except Exception as e:
+            print(f"[!] Error leyendo respaldo SistemasServicios_PN_SQL 1.xlsx: {e}")
+            return False
+
     def load_from_sql_server(self):
         """
         Consulta en vivo SQL Server usando database/schema configurados en sql_conn.
-        Si scs_admin_enabled=False, omite [SCSAdmin] para operar en modo independiente [Estrategia].
+        Si scs_admin_enabled=False, omite [SCSAdmin] y carga catálogos SM/PN desde respaldo Excel.
         """
         if not self.sql_conn.config.get('scs_admin_enabled', True):
-            print("[*] Modo independiente activo (SCS_ADMIN_ENABLED=false): omitiendo consultas a [SCSAdmin].")
+            print("[*] Modo independiente activo (SCS_ADMIN_ENABLED=false): cargando catálogos SM/PN desde respaldo local.")
+            self.load_backup_sm_pn_catalogs()
             self.is_sql_live = False
             self.transacciones_df = pd.DataFrame()
             self.last_loaded_time = datetime.datetime.now(TZ_UTC6)

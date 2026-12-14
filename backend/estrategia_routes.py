@@ -219,6 +219,9 @@ def create_estrategia_blueprint(dm, sql_conn):
                         'nombre': lt_nom
                     })
 
+            sm_lookup = {s['id']: s for s in dm.sistemas_maestros}
+            pn_lookup = {p['id']: p for p in dm.patrones_maestros}
+
             # Sistemas ligados a proyectos
             if scs_enabled:
                 cursor.execute(f"""
@@ -238,11 +241,14 @@ def create_estrategia_blueprint(dm, sql_conn):
             for pid, id_rel, id_sm, sm_cl, sm_nom, id_ec, ec_nom, accion in cursor.fetchall():
                 pid = int(pid)
                 if pid in proyectos_map:
+                    sm_meta = sm_lookup.get(int(id_sm)) if id_sm is not None else None
+                    resolved_cl = sm_cl or (sm_meta['clave'] if sm_meta else '') or (f'SM-{id_sm}' if id_sm else '')
+                    resolved_nom = sm_nom or (sm_meta['descripcion'] if sm_meta else '') or ec_nom or (f'SM #{id_sm}' if id_sm else '')
                     proyectos_map[pid]['sistemas'].append({
                         'id_relacion': int(id_rel),
                         'id_sm': int(id_sm) if id_sm is not None else None,
-                        'clave_sm': sm_cl or (f'SM-{id_sm}' if id_sm else ''),
-                        'nombre_sm': sm_nom or ec_nom or (f'SM #{id_sm}' if id_sm else ''),
+                        'clave_sm': resolved_cl,
+                        'nombre_sm': resolved_nom,
                         'id_equipo_cartera': int(id_ec) if id_ec is not None else None,
                         'tipo_accion': accion
                     })
@@ -262,11 +268,12 @@ def create_estrategia_blueprint(dm, sql_conn):
             for pid, id_rel, id_pat, p_cl, p_nom, tipo_v in cursor.fetchall():
                 pid = int(pid)
                 if pid in proyectos_map:
+                    pn_meta = pn_lookup.get(int(id_pat)) if id_pat is not None else None
                     proyectos_map[pid]['patrones'].append({
                         'id_relacion': int(id_rel),
                         'id_patron': int(id_pat),
-                        'clave': p_cl or '',
-                        'nombre': p_nom or f'PN #{id_pat}',
+                        'clave': p_cl or (pn_meta['clave'] if pn_meta else '') or f'PN-{id_pat}',
+                        'nombre': p_nom or (pn_meta['nombre'] if pn_meta else '') or f'PN #{id_pat}',
                         'tipo_vinculo': tipo_v
                     })
 
@@ -351,6 +358,9 @@ def create_estrategia_blueprint(dm, sql_conn):
                         'descripcion': desc_c
                     })
 
+            sm_lookup = {s['id']: s for s in dm.sistemas_maestros}
+            pn_lookup = {p['id']: p for p in dm.patrones_maestros}
+
             if scs_enabled:
                 cursor.execute(f"""
                     SELECT cs.IdEquipoCartera, cs.IdtdSistemasReferencia, sm.Clave, sm.Descripcion, cs.TipoAccionSM
@@ -365,10 +375,11 @@ def create_estrategia_blueprint(dm, sql_conn):
             for eid, id_sm, cl, nom, acc in cursor.fetchall():
                 eid = int(eid)
                 if eid in cartera_map and id_sm is not None:
+                    sm_meta = sm_lookup.get(int(id_sm))
                     cartera_map[eid]['sistemas_vinculados'].append({
                         'id_sm': int(id_sm),
-                        'clave': cl or f'SM-{id_sm}',
-                        'nombre': nom or f'SM #{id_sm}',
+                        'clave': cl or (sm_meta['clave'] if sm_meta else '') or f'SM-{id_sm}',
+                        'nombre': nom or (sm_meta['descripcion'] if sm_meta else '') or f'SM #{id_sm}',
                         'tipo_accion': acc
                     })
 
@@ -386,10 +397,11 @@ def create_estrategia_blueprint(dm, sql_conn):
             for eid, id_pat, cl, nom, est in cursor.fetchall():
                 eid = int(eid)
                 if eid in cartera_map:
+                    pn_meta = pn_lookup.get(int(id_pat)) if id_pat is not None else None
                     cartera_map[eid]['patrones_proyectados'].append({
                         'id_patron': int(id_pat),
-                        'clave': cl or '',
-                        'nombre': nom or f'PN #{id_pat}',
+                        'clave': cl or (pn_meta['clave'] if pn_meta else '') or f'PN-{id_pat}',
+                        'nombre': nom or (pn_meta['nombre'] if pn_meta else '') or f'PN #{id_pat}',
                         'estado': est
                     })
 
@@ -620,7 +632,12 @@ def create_estrategia_blueprint(dm, sql_conn):
         try:
             scs_schema, est_schema, scs_enabled = get_schemas()
             conn = get_conn()
-            buf = export_estrategia_to_excel(conn, schema=est_schema, scs_schema=scs_schema, scs_admin_enabled=scs_enabled)
+            sm_lookup = {s['id']: s for s in dm.sistemas_maestros}
+            pn_lookup = {p['id']: p for p in dm.patrones_maestros}
+            buf = export_estrategia_to_excel(
+                conn, schema=est_schema, scs_schema=scs_schema,
+                scs_admin_enabled=scs_enabled, sm_lookup=sm_lookup, pn_lookup=pn_lookup
+            )
             conn.close()
             return send_file(
                 buf,

@@ -341,11 +341,13 @@ def sync_estrategia_to_sql(conn, parsed_data, schema='Estrategia'):
     }
 
 
-def export_estrategia_to_excel(conn, schema='Estrategia', scs_schema='SCSAdmin', scs_admin_enabled=True):
+def export_estrategia_to_excel(conn, schema='Estrategia', scs_schema='SCSAdmin', scs_admin_enabled=True, sm_lookup=None, pn_lookup=None):
     """
     Genera un archivo Excel (.xlsx) en memoria (BytesIO) con los catálogos y
-    relaciones actuales desde [Estrategia] (y [SCSAdmin] si está habilitado).
+    relaciones actuales desde [Estrategia] (y [SCSAdmin] o respaldo local).
     """
+    sm_lookup = sm_lookup or {}
+    pn_lookup = pn_lookup or {}
     wb = openpyxl.Workbook()
     cursor = conn.cursor()
 
@@ -370,15 +372,16 @@ def export_estrategia_to_excel(conn, schema='Estrategia', scs_schema='SCSAdmin',
             WHERE p.Activo = 1
             ORDER BY lt.Consecutivo, p.Consecutivo
         """)
+        for row in cursor.fetchall():
+            ws1.append([r if r is not None else '' for r in row])
     else:
         cursor.execute(f"""
             SELECT
                 lt.Consecutivo, lt.Nombre, p.Consecutivo, p.Nombre, p.RequiereSMPN,
-                CASE WHEN ps.IdtdSistemasReferencia IS NOT NULL THEN CONCAT('SM-', ps.IdtdSistemasReferencia) ELSE '' END,
+                ps.IdtdSistemasReferencia,
                 ISNULL(ec.NombreSistema, ''),
                 COALESCE(ps.TipoAccionSM, ec.TipoAccionSM, ''),
-                CASE WHEN pp.IdPatron IS NOT NULL THEN CONCAT('PN-', pp.IdPatron) ELSE '' END,
-                '',
+                pp.IdPatron,
                 ISNULL(pp.TipoVinculo, '')
             FROM [{schema}].[tcProyectos] p
             LEFT JOIN [{schema}].[trLineaProyecto] lp ON p.IdProyecto = lp.IdProyecto
@@ -389,8 +392,18 @@ def export_estrategia_to_excel(conn, schema='Estrategia', scs_schema='SCSAdmin',
             WHERE p.Activo = 1
             ORDER BY lt.Consecutivo, p.Consecutivo
         """)
-    for row in cursor.fetchall():
-        ws1.append([r if r is not None else '' for r in row])
+        for r in cursor.fetchall():
+            sm_m = sm_lookup.get(int(r[5])) if r[5] is not None else None
+            pn_m = pn_lookup.get(int(r[8])) if r[8] is not None else None
+            ws1.append([
+                r[0] or '', r[1] or '', r[2] or '', r[3] or '', r[4] if r[4] is not None else '',
+                (sm_m['clave'] if sm_m else (f'SM-{r[5]}' if r[5] is not None else '')),
+                (sm_m['descripcion'] if sm_m else (r[6] or '')),
+                r[7] or '',
+                (pn_m['clave'] if pn_m else (f'PN-{r[8]}' if r[8] is not None else '')),
+                (pn_m['nombre'] if pn_m else ''),
+                r[9] or ''
+            ])
 
     # Hoja 2: Cartera de Inversión y Clasificación SM
     ws2 = wb.create_sheet('Cartera Inversión SM')
@@ -401,18 +414,25 @@ def export_estrategia_to_excel(conn, schema='Estrategia', scs_schema='SCSAdmin',
             FROM [{schema}].[vCarteraSistemaDetalle]
             ORDER BY Consecutivo
         """)
+        for row in cursor.fetchall():
+            ws2.append([r if r is not None else '' for r in row])
     else:
         cursor.execute(f"""
             SELECT ec.CodigoCartera, ec.Consecutivo, ec.NombreSistema, ec.TipoAccionSM,
-                   CASE WHEN cs.IdtdSistemasReferencia IS NOT NULL THEN CONCAT('SM-', cs.IdtdSistemasReferencia) ELSE '' END,
-                   '', ISNULL(ec.Observaciones, '')
+                   cs.IdtdSistemasReferencia, ISNULL(ec.Observaciones, '')
             FROM [{schema}].[tcCarteraInversionEquipos] ec
             LEFT JOIN [{schema}].[trCarteraSistema] cs ON ec.IdEquipoCartera = cs.IdEquipoCartera
             WHERE ec.Activo = 1
             ORDER BY ec.Consecutivo
         """)
-    for row in cursor.fetchall():
-        ws2.append([r if r is not None else '' for r in row])
+        for r in cursor.fetchall():
+            sm_m = sm_lookup.get(int(r[4])) if r[4] is not None else None
+            ws2.append([
+                r[0] or '', r[1] or '', r[2] or '', r[3] or '',
+                (sm_m['clave'] if sm_m else (f'SM-{r[4]}' if r[4] is not None else '')),
+                (sm_m['descripcion'] if sm_m else ''),
+                r[5] or ''
+            ])
 
     # Hoja 3: Convenios
     ws3 = wb.create_sheet('Convenios')

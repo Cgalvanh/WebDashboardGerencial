@@ -58,6 +58,7 @@ services:
       # Usa la configuración de desarrollo sin tocar backend/sql_config.json de producción
       - ./dev_db/sql_config.dev.json:/app/backend/sql_config.json:ro
       - "./Lista de sistemas FIVE _Líneas de T_ Proyectos_Convenios 2026-v2.xlsx:/app/Lista de sistemas FIVE _Líneas de T_ Proyectos_Convenios 2026-v2.xlsx:ro"
+      - "./SistemasServicios_PN_SQL 1.xlsx:/app/SistemasServicios_PN_SQL 1.xlsx:ro"
     environment:
       - PORT=5000
       - PYTHONUNBUFFERED=1
