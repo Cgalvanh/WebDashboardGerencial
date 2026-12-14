@@ -263,13 +263,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
                 key={t.id}
                 type="button"
                 onClick={() => setSubTab(t.id)}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: '8px',
-                  padding: '8px 14px', borderRadius: '8px', border: '1px solid var(--border-color)',
-                  background: active ? 'var(--accent-primary)' : 'transparent',
-                  color: active ? '#fff' : 'var(--text-primary)',
-                  cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem'
-                }}
+                className={`est-tab-btn ${active ? 'active' : ''}`}
               >
                 <Icon size={16} />
                 {t.label}
@@ -282,30 +276,18 @@ export default function TabEstrategiaGestion({ apiBase }) {
           <button
             type="button"
             onClick={handleSyncDefaultExcel}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
-              padding: '7px 12px', borderRadius: '8px', border: '1px solid var(--border-color)',
-              background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600
-            }}
+            className="est-btn-secondary"
           >
             Sincronizar Excel base
           </button>
-          <label style={{
-            display: 'inline-flex', alignItems: 'center', gap: '6px',
-            padding: '7px 12px', borderRadius: '8px', border: '1px solid var(--border-color)',
-            cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600
-          }}>
+          <label className="est-btn-secondary">
             <Upload size={15} />
             Importar Excel
             <input type="file" accept=".xlsx" onChange={handleUploadExcel} style={{ display: 'none' }} />
           </label>
           <a
             href={`${apiBase}/estrategia/exportar-excel`}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
-              padding: '7px 12px', borderRadius: '8px', border: '1px solid var(--border-color)',
-              textDecoration: 'none', color: 'var(--text-primary)', fontSize: '0.82rem', fontWeight: 600
-            }}
+            className="est-btn-secondary"
           >
             <Download size={15} />
             Exportar Excel
@@ -414,23 +396,22 @@ export default function TabEstrategiaGestion({ apiBase }) {
       {subTab === 'proyectos' && (
         <div className="glass-card" style={{ padding: '20px' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 240px', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '6px 10px' }}>
+            <div className="est-search-box">
               <Search size={15} />
               <input
                 type="text"
                 placeholder="Buscar proyecto..."
                 value={searchProy}
                 onChange={e => setSearchProy(e.target.value)}
-                style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', color: 'var(--text-primary)' }}
               />
             </div>
-            <select value={filtroLt} onChange={e => setFiltroLt(e.target.value)} style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)' }}>
+            <select value={filtroLt} onChange={e => setFiltroLt(e.target.value)} className="est-select">
               <option value="">Todas las Líneas de Trabajo</option>
               {catalogos.lineas_trabajo.map(lt => (
                 <option key={lt.id} value={lt.id}>{lt.consecutivo}. {lt.nombre.slice(0, 60)}</option>
               ))}
             </select>
-            <select value={filtroEstado} onChange={e => setFiltroEstado(e.target.value)} style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)' }}>
+            <select value={filtroEstado} onChange={e => setFiltroEstado(e.target.value)} className="est-select">
               <option value="TODOS">Todos los estados</option>
               <option value="CON_SM_Y_PN">Con SM y PN</option>
               <option value="SOLO_SM">Solo SM (sin PN)</option>
@@ -473,7 +454,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
                       ))}
                     </td>
                     <td style={{ padding: '8px', textAlign: 'right' }}>
-                      <button type="button" onClick={() => openProyectoEditor(p)} style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid var(--border-color)', cursor: 'pointer', fontSize: '0.78rem' }}>
+                      <button type="button" onClick={() => openProyectoEditor(p)} className="est-btn-secondary">
                         Editar Relaciones
                       </button>
                     </td>
@@ -489,17 +470,16 @@ export default function TabEstrategiaGestion({ apiBase }) {
       {subTab === 'cartera' && (
         <div className="glass-card" style={{ padding: '20px' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 240px', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '6px 10px' }}>
+            <div className="est-search-box">
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Buscar sistema en cartera 2610K2H0001..."
+                placeholder="Buscar sistema o componente en cartera 2610K2H0001..."
                 value={searchCartera}
                 onChange={e => setSearchCartera(e.target.value)}
-                style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', color: 'var(--text-primary)' }}
               />
             </div>
-            <select value={filtroAccion} onChange={e => setFiltroAccion(e.target.value)} style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)' }}>
+            <select value={filtroAccion} onChange={e => setFiltroAccion(e.target.value)} className="est-select">
               <option value="TODAS">Todas las vertientes</option>
               <option value="SIN_CLASIFICAR">Sin clasificar</option>
               <option value="NUEVO_SM">Nuevo SM</option>
@@ -571,7 +551,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
                               : <span style={{ opacity: 0.5 }}>Heredado / N/A</span>}
                         </td>
                         <td style={{ padding: '8px', textAlign: 'right' }}>
-                          <button type="button" onClick={() => openCarteraEditor(eq)} style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid var(--border-color)', cursor: 'pointer', fontSize: '0.78rem' }}>
+                          <button type="button" onClick={() => openCarteraEditor(eq)} className="est-btn-secondary">
                             Clasificar
                           </button>
                         </td>
@@ -637,7 +617,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
                     ))}
                   </td>
                   <td style={{ padding: '8px', textAlign: 'right' }}>
-                    <button type="button" onClick={() => openConvenioEditor(c)} style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid var(--border-color)', cursor: 'pointer', fontSize: '0.78rem' }}>
+                    <button type="button" onClick={() => openConvenioEditor(c)} className="est-btn-secondary">
                       Ligar Proyectos
                     </button>
                   </td>
@@ -650,8 +630,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
 
       {/* MODAL EDITOR DE PROYECTO */}
       {editingProy && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
-          <div className="glass-card" style={{ width: '100%', maxWidth: '680px', maxHeight: '85vh', overflowY: 'auto', padding: '24px', background: 'var(--bg-card)' }}>
+        <div className="est-modal-backdrop">
+          <div className="est-modal-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Proyecto #{editingProy.consecutivo}: Relaciones (0..N)</h3>
               <button type="button" onClick={() => setEditingProy(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
@@ -669,7 +649,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
                 multiple
                 value={editSistemasIds.map(String)}
                 onChange={e => setEditSistemasIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                style={{ width: '100%', height: '120px', marginTop: '6px', padding: '6px', borderRadius: '8px' }}
+                className="est-select"
+                style={{ width: '100%', height: '120px', marginTop: '6px' }}
               >
                 {catalogos.sistemas_maestros.map(s => (
                   <option key={s.id} value={s.id}>{s.clave} - {s.descripcion}</option>
@@ -683,7 +664,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
                 multiple
                 value={editCarteraIds.map(String)}
                 onChange={e => setEditCarteraIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                style={{ width: '100%', height: '100px', marginTop: '6px', padding: '6px', borderRadius: '8px' }}
+                className="est-select"
+                style={{ width: '100%', height: '100px', marginTop: '6px' }}
               >
                 {catalogos.cartera.map(c => (
                   <option key={c.id} value={c.id}>{c.consecutivo}. {c.nombre} [{c.tipo_accion}]</option>
@@ -697,7 +679,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
                 multiple
                 value={editPatronesIds.map(String)}
                 onChange={e => setEditPatronesIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                style={{ width: '100%', height: '120px', marginTop: '6px', padding: '6px', borderRadius: '8px' }}
+                className="est-select"
+                style={{ width: '100%', height: '120px', marginTop: '6px' }}
               >
                 {catalogos.patrones_maestros.map(pt => (
                   <option key={pt.id} value={pt.id}>{pt.clave} - {pt.nombre}</option>
@@ -706,8 +689,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button type="button" onClick={() => setEditingProy(null)} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', cursor: 'pointer' }}>Cancelar</button>
-              <button type="button" onClick={saveProyectoRelaciones} style={{ padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-primary)', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <button type="button" onClick={() => setEditingProy(null)} className="est-btn-secondary">Cancelar</button>
+              <button type="button" onClick={saveProyectoRelaciones} className="est-btn-primary">
                 <Save size={15} /> Guardar Relaciones
               </button>
             </div>
@@ -717,8 +700,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
 
       {/* MODAL CLASIFICADOR DE CARTERA */}
       {editingCartera && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
-          <div className="glass-card" style={{ width: '100%', maxWidth: '640px', maxHeight: '85vh', overflowY: 'auto', padding: '24px', background: 'var(--bg-card)' }}>
+        <div className="est-modal-backdrop">
+          <div className="est-modal-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Clasificar Cartera #{editingCartera.consecutivo}</h3>
               <button type="button" onClick={() => setEditingCartera(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
@@ -757,7 +740,7 @@ export default function TabEstrategiaGestion({ apiBase }) {
 
             <div style={{ marginBottom: '14px' }}>
               <strong style={{ fontSize: '0.84rem' }}>Vertiente respecto a Sistemas de Medición actuales:</strong>
-              <select value={carAccion} onChange={e => setCarAccion(e.target.value)} style={{ width: '100%', marginTop: '6px', padding: '8px', borderRadius: '8px' }}>
+              <select value={carAccion} onChange={e => setCarAccion(e.target.value)} className="est-select" style={{ width: '100%', marginTop: '6px' }}>
                 <option value="SIN_CLASIFICAR">Sin clasificar</option>
                 <option value="NUEVO_SM">Nuevo SM (crea capacidad nueva; sin SM actual)</option>
                 <option value="REEMPLAZO_SM">Reemplazo de SM existente</option>
@@ -772,7 +755,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
                   multiple
                   value={carSistemasIds.map(String)}
                   onChange={e => setCarSistemasIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                  style={{ width: '100%', height: '110px', marginTop: '6px', padding: '6px', borderRadius: '8px' }}
+                  className="est-select"
+                  style={{ width: '100%', height: '110px', marginTop: '6px' }}
                 >
                   {catalogos.sistemas_maestros.map(s => (
                     <option key={s.id} value={s.id}>{s.clave} - {s.descripcion}</option>
@@ -787,7 +771,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
                 multiple
                 value={carPatronesIds.map(String)}
                 onChange={e => setCarPatronesIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                style={{ width: '100%', height: '110px', marginTop: '6px', padding: '6px', borderRadius: '8px' }}
+                className="est-select"
+                style={{ width: '100%', height: '110px', marginTop: '6px' }}
               >
                 {catalogos.patrones_maestros.map(pt => (
                   <option key={pt.id} value={pt.id}>{pt.clave} - {pt.nombre}</option>
@@ -796,8 +781,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button type="button" onClick={() => setEditingCartera(null)} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', cursor: 'pointer' }}>Cancelar</button>
-              <button type="button" onClick={saveCarteraClasificacion} style={{ padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-primary)', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <button type="button" onClick={() => setEditingCartera(null)} className="est-btn-secondary">Cancelar</button>
+              <button type="button" onClick={saveCarteraClasificacion} className="est-btn-primary">
                 <Save size={15} /> Guardar Clasificación
               </button>
             </div>
@@ -806,8 +791,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
       )}
       {/* MODAL EDITOR DE CONVENIO */}
       {editingConvenio && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
-          <div className="glass-card" style={{ width: '100%', maxWidth: '640px', maxHeight: '85vh', overflowY: 'auto', padding: '24px', background: 'var(--bg-card)' }}>
+        <div className="est-modal-backdrop">
+          <div className="est-modal-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Convenio {editingConvenio.folio}</h3>
               <button type="button" onClick={() => setEditingConvenio(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
@@ -820,7 +805,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
                 multiple
                 value={convProyectosIds.map(String)}
                 onChange={e => setConvProyectosIds(Array.from(e.target.selectedOptions, o => Number(o.value)))}
-                style={{ width: '100%', height: '180px', marginTop: '6px', padding: '6px', borderRadius: '8px' }}
+                className="est-select"
+                style={{ width: '100%', height: '180px', marginTop: '6px' }}
               >
                 {(proyectosData.proyectos || []).map(p => (
                   <option key={p.id_proyecto} value={p.id_proyecto}>{p.consecutivo}. {p.nombre}</option>
@@ -829,8 +815,8 @@ export default function TabEstrategiaGestion({ apiBase }) {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button type="button" onClick={() => setEditingConvenio(null)} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', cursor: 'pointer' }}>Cancelar</button>
-              <button type="button" onClick={saveConvenioRelaciones} style={{ padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-primary)', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <button type="button" onClick={() => setEditingConvenio(null)} className="est-btn-secondary">Cancelar</button>
+              <button type="button" onClick={saveConvenioRelaciones} className="est-btn-primary">
                 <Save size={15} /> Guardar Vínculos
               </button>
             </div>
