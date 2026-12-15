@@ -15,6 +15,7 @@ import TabInfraestructuraMM from './components/TabInfraestructuraMM';
 import TabSectoresAtendidos from './components/TabSectoresAtendidos';
 import TabGestionAsignaciones from './components/TabGestionAsignaciones';
 import TabEstrategiaGestion from './components/TabEstrategiaGestion';
+import TabSaludInfraestructura from './components/TabSaludInfraestructura';
 import LoginGate from './components/LoginGate';
 import ExecutiveTourModal from './components/ExecutiveTourModal';
 import UpdatingStatusBanner from './components/UpdatingStatusBanner';
@@ -473,7 +474,7 @@ export default function App() {
       />
 
       {/* 3. Barra de Filtros Globales (Visible para pestañas transaccionales y de infraestructura) */}
-      {activeTab !== 'asignaciones' && activeTab !== 'estrategia' && (
+      {activeTab !== 'asignaciones' && activeTab !== 'estrategia' && activeTab !== 'salud' && (
         <FilterBar
           options={filtrosOptions}
           selectedDivisions={selectedDivisions}
@@ -584,6 +585,13 @@ export default function App() {
           {activeTab === 'estrategia' && (
             <div className="tab-fade-in">
               <TabEstrategiaGestion apiBase={API_BASE} />
+            </div>
+          )}
+
+          {/* PESTAÑA 7: SALUD DE INFRAESTRUCTURA E IMPACTO EN SERVICIOS */}
+          {activeTab === 'salud' && (
+            <div className="tab-fade-in">
+              <TabSaludInfraestructura apiBase={API_BASE} />
             </div>
           )}
         </ErrorBoundary>

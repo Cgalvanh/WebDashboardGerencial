@@ -98,7 +98,9 @@ dm = DataManager()
 sql_conn = SQLServerConnector()
 
 from estrategia_routes import create_estrategia_blueprint
+from infraestructura_salud_routes import create_salud_blueprint
 app.register_blueprint(create_estrategia_blueprint(dm, sql_conn))
+app.register_blueprint(create_salud_blueprint(dm, sql_conn))
 
 def parse_multi_param(param_name):
     """Extrae valores de parámetros admitiendo listas (?param=a&param=b) o comas (?param=a,b)."""

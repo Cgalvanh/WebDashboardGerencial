@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart3, Network, FileSpreadsheet, Layers, ShieldAlert, RefreshCw, Compass } from 'lucide-react';
+import { BarChart3, Network, FileSpreadsheet, Layers, ShieldAlert, RefreshCw, Compass, Activity } from 'lucide-react';
 
 export default function ExecutiveNavTabs({
   activeTab,
@@ -185,6 +185,32 @@ export default function ExecutiveNavTabs({
             <div className="tab-desc">LT, Proyectos, Cartera FIVE, Convenios & Gestor</div>
           </div>
           {activeTab === 'estrategia' && loading && <div className="tab-sync-line" />}
+        </button>
+
+        {/* Pestaña 7: Salud de Infraestructura e Impacto en Servicios */}
+        <button
+          type="button"
+          onClick={() => onSelectTab('salud')}
+          className={`executive-tab-btn ${activeTab === 'salud' ? 'active' : ''} ${activeTab === 'salud' && loading ? 'is-syncing' : ''}`}
+          title="Estado operativo de PN, SM y Equipos e impacto en Servicios (CIS)"
+        >
+          <div className="tab-icon-box" style={{ background: 'rgba(220, 38, 38, 0.14)', color: '#dc2626' }}>
+            {activeTab === 'salud' && loading ? (
+              <RefreshCw size={18} className="spin-icon" />
+            ) : (
+              <Activity size={18} />
+            )}
+          </div>
+          <div className="tab-text-box">
+            <div className="tab-title">
+              <span>7. Salud & Impacto</span>
+              <span className="tab-badge-highlight" style={{ background: 'rgba(220, 38, 38, 0.14)', color: '#dc2626', border: '1px solid rgba(220, 38, 38, 0.3)' }}>
+                PN / SM / Eq
+              </span>
+            </div>
+            <div className="tab-desc">Estatus operativo, equipos y servicios afectados</div>
+          </div>
+          {activeTab === 'salud' && loading && <div className="tab-sync-line" />}
         </button>
       </div>
     </div>
