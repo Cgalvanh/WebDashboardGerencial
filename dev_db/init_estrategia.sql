@@ -280,3 +280,168 @@ LEFT JOIN [Estrategia].[trCarteraSistema] cs ON ec.IdEquipoCartera = cs.IdEquipo
 LEFT JOIN [SCSAdmin].[tdSistemasReferencia] sm ON cs.IdtdSistemasReferencia = sm.IdtdSistemasReferencia AND sm.Activo = 1
 WHERE ec.Activo = 1;
 GO
+
+-- ==============================================================================
+-- 4. SALUD DE INFRAESTRUCTURA: CATÁLOGO DE ESTATUS, EQUIPOS E IMPACTO EN CIS
+-- ==============================================================================
+
+IF OBJECT_ID('[Estrategia].[tcEstatusOperativo]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Estrategia].[tcEstatusOperativo] (
+        [IdEstatus] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [Codigo] NVARCHAR(30) NOT NULL,
+        [Nombre] NVARCHAR(80) NOT NULL,
+        [ColorHex] NVARCHAR(20) NOT NULL DEFAULT '#64748b',
+        [EsProblema] BIT NOT NULL DEFAULT 0,
+        [Orden] INT NOT NULL DEFAULT 1,
+        [Activo] BIT NOT NULL DEFAULT 1,
+        CONSTRAINT UQ_Estrategia_Estatus_Codigo UNIQUE ([Codigo])
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM [Estrategia].[tcEstatusOperativo])
+BEGIN
+    INSERT INTO [Estrategia].[tcEstatusOperativo] ([Codigo], [Nombre], [ColorHex], [EsProblema], [Orden], [Activo]) VALUES
+    ('COMPLETO', 'Completo / Operativo',      '#16a34a', 0, 1, 1),
+    ('PARCIAL',  'Parcial / Con limitaciones', '#d97706', 1, 2, 1),
+    ('DANADO',   'Dañado / Fuera de servicio', '#dc2626', 1, 3, 1);
+END
+GO
+
+IF OBJECT_ID('[Estrategia].[tcEquipos]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Estrategia].[tcEquipos] (
+        [IdEquipo] INT NOT NULL PRIMARY KEY,
+        [Descripcion] NVARCHAR(500) NOT NULL,
+        [Marca] NVARCHAR(150) NULL,
+        [Modelo] NVARCHAR(150) NULL,
+        [NumeroSerie] NVARCHAR(150) NULL,
+        [IdResguardoPersona] INT NULL,
+        [NombreResguardo] NVARCHAR(200) NULL,
+        [IdEstatus] INT NOT NULL,
+        [Observaciones] NVARCHAR(MAX) NULL,
+        [Activo] BIT NOT NULL DEFAULT 1,
+        [Usuario] NVARCHAR(100) NOT NULL DEFAULT 'sistema',
+        [FechaActualizacion] DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+        CONSTRAINT FK_Estrategia_Equipos_Estatus FOREIGN KEY ([IdEstatus]) REFERENCES [Estrategia].[tcEstatusOperativo]([IdEstatus])
+    );
+    CREATE INDEX IX_Estrategia_Equipos_Serie ON [Estrategia].[tcEquipos]([NumeroSerie]);
+    CREATE INDEX IX_Estrategia_Equipos_Marca ON [Estrategia].[tcEquipos]([Marca]);
+    CREATE INDEX IX_Estrategia_Equipos_Estatus ON [Estrategia].[tcEquipos]([IdEstatus]);
+    CREATE INDEX IX_Estrategia_Equipos_Resguardo ON [Estrategia].[tcEquipos]([IdResguardoPersona]);
+END
+GO
+
+-- Datos de ejemplo iniciales para equipos (mientras llega el catálogo real)
+IF NOT EXISTS (SELECT 1 FROM [Estrategia].[tcEquipos])
+BEGIN
+    DECLARE @IdComp INT = (SELECT TOP 1 IdEstatus FROM [Estrategia].[tcEstatusOperativo] WHERE Codigo = 'COMPLETO');
+    DECLARE @IdParc INT = (SELECT TOP 1 IdEstatus FROM [Estrategia].[tcEstatusOperativo] WHERE Codigo = 'PARCIAL');
+    DECLARE @IdDano INT = (SELECT TOP 1 IdEstatus FROM [Estrategia].[tcEstatusOperativo] WHERE Codigo = 'DANADO');
+
+    INSERT INTO [Estrategia].[tcEquipos] ([IdEquipo], [Descripcion], [Marca], [Modelo], [NumeroSerie], [IdResguardoPersona], [NombreResguardo], [IdEstatus], [Observaciones]) VALUES
+    (1001, 'Multímetro de referencia de 8.5 dígitos',                    'Fluke',          '8588A',     'FLK-8588-001', 101, 'Ing. Laura Méndez',   @IdComp, 'Operando dentro de especificaciones en laboratorio eléctrico.'),
+    (1002, 'Fuente de tensión continua de alta estabilidad',             'Fluke',          '5730A',     'FLK-5730-014', 101, 'Ing. Laura Méndez',   @IdParc, 'Salida de 1000 V con deriva térmica; operando hasta 220 V.'),
+    (1003, 'Puente termométrico de resistencia AC',                      'ASL',            'F900',      'ASL-F900-022', 102, 'Dr. Carlos Ruiz',     @IdComp, 'Calibración vigente.'),
+    (1004, 'Baño de calibración de temperatura (-40 °C a 150 °C)',      'Fluke',          '7341',      'FLK-7341-009', 102, 'Dr. Carlos Ruiz',     @IdDano, 'Falla en compresor de refrigeración; requiere refacción.'),
+    (1005, 'Comparador de masa automático 1 kg (resolución 0.1 µg)',     'Mettler Toledo', 'M_one',     'MT-M1-003',    103, 'M.C. Ana Torres',     @IdComp, 'En operación continua.'),
+    (1006, 'Juego de pesas patrón clase E1 (1 mg - 500 g)',              'Sartorius',      'YCW-E1',    'SRT-E1-041',   103, 'M.C. Ana Torres',     @IdComp, 'Sin observaciones.'),
+    (1007, 'Interferómetro láser de desplazamiento',                     'Keysight',       '5530',      'KEY-5530-018', 104, 'Ing. Jorge Vega',     @IdParc, 'Canal 2 con atenuación óptica; usable en eje único.'),
+    (1008, 'Máquina medidora por coordenadas (CMM)',                     'Zeiss',          'PRISMO',    'ZSS-PRS-007',  104, 'Ing. Jorge Vega',     @IdComp, 'Verificación periódica al día.'),
+    (1009, 'Cromatógrafo de líquidos acoplado a masas (LC-MS/MS)',       'Agilent',        '6495C',     'AGL-6495-112', 105, 'Dra. Sofía León',     @IdParc, 'Fuente ESI requiere limpieza; opera en modo APCI.'),
+    (1010, 'Espectrómetro de emisión óptica ICP-OES',                    'PerkinElmer',    'Avio 550',  'PKI-550-031',  105, 'Dra. Sofía León',     @IdDano, 'Antorcha y generador RF fuera de servicio; en espera de dictamen.'),
+    (1011, 'Analizador de redes vectoriales (VNA) 40 GHz',               'Rohde & Schwarz','ZNB40',     'RS-ZNB-019',   106, 'Ing. Luis Pardo',     @IdComp, 'Operación completa.'),
+    (1012, 'Patrón de frecuencia atómico de Cesio',                      'Microchip',      '5071A',     'MCH-5071-002', 106, 'Ing. Luis Pardo',     @IdComp, 'Enlazado a escala UTC(CNM).'),
+    (1013, 'Balanza gravimétrica de flujo de líquidos 500 kg',           'Sartorius',      'Signum-3',  'SRT-SG3-055',  107, 'Ing. Marco Silva',    @IdParc, 'Válvula neumática de desvío lenta; incrementa tiempo de corrida.'),
+    (1014, 'Medidor maestro de flujo tipo Coriolis',                     'Emerson',        'CMF050',    'EMR-CMF-087',  107, 'Ing. Marco Silva',    @IdComp, 'Sin observaciones.'),
+    (1015, 'Cámara anecoica y sistema de calibración acústica',          'Brüel & Kjær',   '3630',      'BK-3630-004',  108, 'M.I. Elena Cruz',     @IdComp, 'Operación completa.'),
+    (1016, 'Acelerómetro patrón primario por interferometría',             'Polytec',        'OFV-5000',  'PLY-5000-011', 108, 'M.I. Elena Cruz',     @IdDano, 'Falla en controlador láser; servicio con equipo secundario.'),
+    (1017, 'Espectrorradiómetro de alta resolución UV-Vis-NIR',          'Bentham',        'DTMc300',   'BNT-300-006',  109, 'Dr. Iván Mora',       @IdComp, 'Operativo.'),
+    (1018, 'Fuente de corriente continua de 150 A',                      'Measurements Int','6150A',    'MI-6150-021',  101, 'Ing. Laura Méndez',   @IdComp, 'Operativo.'),
+    (1019, 'Cámara de humedad relativa de dos presiones',                'Thunder Sci.',   '2500',      'TS-2500-015',  102, 'Dr. Carlos Ruiz',     @IdParc, 'Sensor secundario desfasado; requiere ajuste de punto de rocío.'),
+    (1020, 'Sistema de titulación coulométrica Karl Fischer',            'Metrohm',        '852',       'MTH-852-044',  105, 'Dra. Sofía León',     @IdComp, 'Operación completa.');
+END
+GO
+
+IF OBJECT_ID('[Estrategia].[trEstadoSistema]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Estrategia].[trEstadoSistema] (
+        [IdtdSistemasReferencia] INT NOT NULL PRIMARY KEY,
+        [IdEstatus] INT NOT NULL,
+        [Observaciones] NVARCHAR(MAX) NULL,
+        [Usuario] NVARCHAR(100) NOT NULL DEFAULT 'sistema',
+        [FechaActualizacion] DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+        CONSTRAINT FK_Estrategia_EstSis_Estatus FOREIGN KEY ([IdEstatus]) REFERENCES [Estrategia].[tcEstatusOperativo]([IdEstatus])
+    );
+END
+GO
+
+IF OBJECT_ID('[Estrategia].[trEstadoPatron]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Estrategia].[trEstadoPatron] (
+        [IdPatron] INT NOT NULL PRIMARY KEY,
+        [IdEstatus] INT NOT NULL,
+        [Observaciones] NVARCHAR(MAX) NULL,
+        [Usuario] NVARCHAR(100) NOT NULL DEFAULT 'sistema',
+        [FechaActualizacion] DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+        CONSTRAINT FK_Estrategia_EstPat_Estatus FOREIGN KEY ([IdEstatus]) REFERENCES [Estrategia].[tcEstatusOperativo]([IdEstatus])
+    );
+END
+GO
+
+IF OBJECT_ID('[Estrategia].[trSistemaEquipo]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Estrategia].[trSistemaEquipo] (
+        [IdRelacion] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [IdtdSistemasReferencia] INT NOT NULL,
+        [IdEquipo] INT NOT NULL,
+        [EsCritico] BIT NOT NULL DEFAULT 1,
+        [Observaciones] NVARCHAR(500) NULL,
+        [Usuario] NVARCHAR(100) NOT NULL DEFAULT 'sistema',
+        [FechaActualizacion] DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+        CONSTRAINT FK_Estrategia_SE_Equipo FOREIGN KEY ([IdEquipo]) REFERENCES [Estrategia].[tcEquipos]([IdEquipo]) ON DELETE CASCADE,
+        CONSTRAINT UQ_Estrategia_SE_Unico UNIQUE ([IdtdSistemasReferencia], [IdEquipo])
+    );
+    CREATE INDEX IX_Estrategia_SE_SM ON [Estrategia].[trSistemaEquipo]([IdtdSistemasReferencia]);
+END
+GO
+
+IF OBJECT_ID('[Estrategia].[trPatronEquipo]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Estrategia].[trPatronEquipo] (
+        [IdRelacion] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [IdPatron] INT NOT NULL,
+        [IdEquipo] INT NOT NULL,
+        [EsCritico] BIT NOT NULL DEFAULT 1,
+        [Observaciones] NVARCHAR(500) NULL,
+        [Usuario] NVARCHAR(100) NOT NULL DEFAULT 'sistema',
+        [FechaActualizacion] DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+        CONSTRAINT FK_Estrategia_PE_Equipo FOREIGN KEY ([IdEquipo]) REFERENCES [Estrategia].[tcEquipos]([IdEquipo]) ON DELETE CASCADE,
+        CONSTRAINT UQ_Estrategia_PE_Unico UNIQUE ([IdPatron], [IdEquipo])
+    );
+    CREATE INDEX IX_Estrategia_PE_PN ON [Estrategia].[trPatronEquipo]([IdPatron]);
+END
+GO
+
+IF OBJECT_ID('[Estrategia].[trServicioImpactoCondicion]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Estrategia].[trServicioImpactoCondicion] (
+        [IdCondicion] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [CIS] NVARCHAR(100) NOT NULL,
+        [OrigenTipo] NVARCHAR(20) NOT NULL DEFAULT 'GENERAL',
+        [OrigenId] INT NOT NULL DEFAULT 0,
+        [EstatusServicio] NVARCHAR(30) NOT NULL DEFAULT 'CON_CONDICION',
+        [PorSustitucionEquipo] BIT NOT NULL DEFAULT 0,
+        [AumentoIncertidumbre] BIT NOT NULL DEFAULT 0,
+        [IncrementoTiempo] BIT NOT NULL DEFAULT 0,
+        [OtraCondicion] NVARCHAR(500) NULL,
+        [Observaciones] NVARCHAR(MAX) NULL,
+        [Usuario] NVARCHAR(100) NOT NULL DEFAULT 'sistema',
+        [FechaActualizacion] DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+        CONSTRAINT CK_Estrategia_ServCond_Estatus CHECK ([EstatusServicio] IN ('NORMAL', 'CON_CONDICION', 'SUSPENDIDO')),
+        CONSTRAINT UQ_Estrategia_ServCond_Unico UNIQUE ([CIS], [OrigenTipo], [OrigenId])
+    );
+    CREATE INDEX IX_Estrategia_ServCond_CIS ON [Estrategia].[trServicioImpactoCondicion]([CIS]);
+END
+GO

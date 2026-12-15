@@ -1,0 +1,934 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Activity, Wrench, Layers, AlertTriangle, Search, Plus, X, Save, Settings
+} from 'lucide-react';
+
+export default function TabSaludInfraestructura({ apiBase }) {
+  const [subTab, setSubTab] = useState('resumen'); // resumen | equipos | composicion | servicios
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [toast, setToast] = useState('');
+
+  // Datos principales
+  const [resumen, setResumen] = useState(null);
+  const [estatusList, setEstatusList] = useState([]);
+  const [sistemasEstado, setSistemasEstado] = useState([]);
+  const [patronesEstado, setPatronesEstado] = useState([]);
+  const [serviciosAfectados, setServiciosAfectados] = useState([]);
+
+  // Inventario paginado de equipos
+  const [equiposPageData, setEquiposPageData] = useState({ total: 0, page: 1, page_size: 20, equipos: [] });
+  const [eqSearch, setEqSearch] = useState('');
+  const [eqEstatusFiltro, setEqEstatusFiltro] = useState('');
+  const [eqPage, setEqPage] = useState(1);
+
+  // Composición SM / PN
+  const [compTipo, setCompTipo] = useState('SM'); // SM | PN
+  const [compSearch, setCompSearch] = useState('');
+
+  // Servicios afectados
+  const [servSearch, setServSearch] = useState('');
+
+  // Modal Equipo (Crear / Editar)
+  const [editingEquipo, setEditingEquipo] = useState(null); // null | { isNew, ... }
+
+  // Modal Composición & Estatus SM / PN (con buscador eficiente asíncrono de equipos)
+  const [editingComp, setEditingComp] = useState(null); // { tipo: 'SM'|'PN', id, titulo, id_estatus, observaciones, equipos: [{id_equipo, descripcion, es_critico}] }
+  const [modalEqQuery, setModalEqQuery] = useState('');
+  const [modalEqResults, setModalEqResults] = useState([]);
+  const [modalEqLoading, setModalEqLoading] = useState(false);
+
+  // Modal Condición de Servicio (CIS)
+  const [editingCondicion, setEditingCondicion] = useState(null);
+
+  // Modal Catálogo de Estatus
+  const [editingEstatus, setEditingEstatus] = useState(null);
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 4000);
+  };
+
+  const fetchCore = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [resRes, estRes, smRes, pnRes, srvRes] = await Promise.all([
+        fetch(`${apiBase}/salud/resumen-gerencial`),
+        fetch(`${apiBase}/salud/estatus`),
+        fetch(`${apiBase}/salud/sistemas-estado`),
+        fetch(`${apiBase}/salud/patrones-estado`),
+        fetch(`${apiBase}/salud/servicios-afectados`)
+      ]);
+      if (resRes.ok) setResumen(await resRes.json());
+      if (estRes.ok) {
+        const d = await estRes.json();
+        setEstatusList(d.estatus || []);
+      }
+      if (smRes.ok) {
+        const d = await smRes.json();
+        setSistemasEstado(d.sistemas || []);
+      }
+      if (pnRes.ok) {
+        const d = await pnRes.json();
+        setPatronesEstado(d.patrones || []);
+      }
+      if (srvRes.ok) {
+        const d = await srvRes.json();
+        setServiciosAfectados(d.servicios || []);
+      }
+    } catch (e) {
+      setError(`Error cargando Salud e Infraestructura: ${e.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }, [apiBase]);
+
+  const fetchEquipos = useCallback(async () => {
+    try {
+      const params = new URLSearchParams({ page: eqPage, page_size: 20 });
+      if (eqSearch.trim()) params.set('search', eqSearch.trim());
+      if (eqEstatusFiltro) params.set('estatus_id', eqEstatusFiltro);
+      const res = await fetch(`${apiBase}/salud/equipos?${params.toString()}`);
+      if (res.ok) setEquiposPageData(await res.json());
+    } catch (e) {
+      setError(e.message);
+    }
+  }, [apiBase, eqPage, eqSearch, eqEstatusFiltro]);
+
+  useEffect(() => {
+    fetchCore();
+  }, [fetchCore]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchEquipos();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [fetchEquipos]);
+
+  // Búsqueda asíncrona con debounce para asignar equipos en el modal SM/PN (soporta miles de equipos)
+  useEffect(() => {
+    if (!editingComp) return;
+    const timer = setTimeout(async () => {
+      setModalEqLoading(true);
+      try {
+        const params = new URLSearchParams({ page: 1, page_size: 20 });
+        if (modalEqQuery.trim()) params.set('search', modalEqQuery.trim());
+        const res = await fetch(`${apiBase}/salud/equipos?${params.toString()}`);
+        if (res.ok) {
+          const data = await res.json();
+          setModalEqResults(data.equipos || []);
+        }
+      } catch {
+      } finally {
+        setModalEqLoading(false);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [apiBase, editingComp, modalEqQuery]);
+
+  const defaultEstatusId = estatusList[0]?.id_estatus || 1;
+
+  const saveEquipo = async () => {
+    if (!editingEquipo) return;
+    try {
+      const isNew = editingEquipo.isNew;
+      const url = isNew ? `${apiBase}/salud/equipos` : `${apiBase}/salud/equipos/${editingEquipo.id_equipo}`;
+      const res = await fetch(url, {
+        method: isNew ? 'POST' : 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editingEquipo)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setEditingEquipo(null);
+        showToast(isNew ? 'Equipo registrado' : 'Equipo actualizado');
+        fetchEquipos();
+        fetchCore();
+      } else {
+        setError(data.error || 'Error guardando equipo');
+      }
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const saveComposicion = async () => {
+    if (!editingComp) return;
+    try {
+      const url = editingComp.tipo === 'SM'
+        ? `${apiBase}/salud/sistemas/${editingComp.id}/estado`
+        : `${apiBase}/salud/patrones/${editingComp.id}/estado`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id_estatus: editingComp.id_estatus,
+          observaciones: editingComp.observaciones,
+          equipos: editingComp.equipos.map(e => ({ id_equipo: e.id_equipo, es_critico: e.es_critico }))
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setEditingComp(null);
+        showToast('Estatus y composición guardados');
+        fetchCore();
+        fetchEquipos();
+      } else {
+        setError(data.error || 'Error guardando composición');
+      }
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const saveCondicion = async () => {
+    if (!editingCondicion) return;
+    try {
+      const res = await fetch(`${apiBase}/salud/servicios-condicion`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editingCondicion)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setEditingCondicion(null);
+        showToast('Condición de servicio guardada');
+        fetchCore();
+      } else {
+        setError(data.error || 'Error guardando condición');
+      }
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const saveEstatusCatalogo = async () => {
+    if (!editingEstatus) return;
+    try {
+      const isNew = editingEstatus.isNew;
+      const url = isNew ? `${apiBase}/salud/estatus` : `${apiBase}/salud/estatus/${editingEstatus.id_estatus}`;
+      const res = await fetch(url, {
+        method: isNew ? 'POST' : 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editingEstatus)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setEditingEstatus(null);
+        showToast('Catálogo de estatus actualizado');
+        fetchCore();
+        fetchEquipos();
+      } else {
+        setError(data.error || 'Error guardando estatus');
+      }
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const renderEstatusBadge = (est) => {
+    if (!est) return null;
+    const color = est.color_hex || '#64748b';
+    return (
+      <span style={{
+        padding: '3px 9px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 600,
+        color, background: `${color}22`, border: `1px solid ${color}44`
+      }}>
+        {est.nombre}
+      </span>
+    );
+  };
+
+  const totales = resumen?.totales || {};
+  const compList = (compTipo === 'SM' ? sistemasEstado : patronesEstado).filter(item => {
+    if (!compSearch.trim()) return true;
+    const q = compSearch.toLowerCase();
+    const txt = `${item.clave || ''} ${item.descripcion || item.nombre || ''}`.toLowerCase();
+    return txt.includes(q);
+  });
+
+  const filteredServicios = serviciosAfectados.filter(s => {
+    if (!servSearch.trim()) return true;
+    const q = servSearch.toLowerCase();
+    return s.cis.toLowerCase().includes(q) || s.origen_nombre.toLowerCase().includes(q) || s.nombre_lab.toLowerCase().includes(q);
+  });
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {/* Barra superior */}
+      <div className="glass-card" style={{ padding: '16px 20px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {[
+            { id: 'resumen', label: 'Resumen Gerencial', icon: Activity },
+            { id: 'equipos', label: `Equipos (${equiposPageData.total})`, icon: Wrench },
+            { id: 'composicion', label: 'Composición SM & PN', icon: Layers },
+            { id: 'servicios', label: `Servicios Afectados (${serviciosAfectados.length})`, icon: AlertTriangle }
+          ].map(t => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className={`est-tab-btn ${subTab === t.id ? 'active' : ''}`}
+              >
+                <Icon size={16} />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setEditingEstatus({ isNew: true, codigo: '', nombre: '', color_hex: '#0284c7', es_problema: false, orden: estatusList.length + 1 })}
+          className="est-btn-secondary"
+        >
+          <Settings size={15} />
+          Catálogo de Estatus
+        </button>
+      </div>
+
+      {toast && (
+        <div style={{ padding: '12px 16px', borderRadius: '8px', background: 'rgba(16,185,129,0.15)', color: '#10b981', border: '1px solid rgba(16,185,129,0.3)', fontSize: '0.88rem' }}>
+          {toast}
+        </div>
+      )}
+      {error && (
+        <div style={{ padding: '12px 16px', borderRadius: '8px', background: 'rgba(239,68,68,0.15)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', fontSize: '0.88rem' }}>
+          {error}
+        </div>
+      )}
+
+      {/* SUBTAB 1: RESUMEN GERENCIAL */}
+      {subTab === 'resumen' && (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '16px' }}>
+            <div className="glass-card" style={{ padding: '16px' }}>
+              <div style={{ fontSize: '0.78rem', opacity: 0.75 }}>Patrones Nacionales (PN)</div>
+              <div style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '4px' }}>
+                {totales.pn?.total || 0} PN
+              </div>
+              <div style={{ fontSize: '0.76rem', color: (totales.pn?.con_problema || 0) > 0 ? '#dc2626' : '#16a34a', fontWeight: 600 }}>
+                {totales.pn?.con_problema || 0} con problema
+              </div>
+            </div>
+            <div className="glass-card" style={{ padding: '16px' }}>
+              <div style={{ fontSize: '0.78rem', opacity: 0.75 }}>Sistemas de Medición (SM)</div>
+              <div style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '4px' }}>
+                {totales.sm?.total || 0} SM
+              </div>
+              <div style={{ fontSize: '0.76rem', color: (totales.sm?.con_problema || 0) > 0 ? '#dc2626' : '#16a34a', fontWeight: 600 }}>
+                {totales.sm?.con_problema || 0} con problema
+              </div>
+            </div>
+            <div className="glass-card" style={{ padding: '16px' }}>
+              <div style={{ fontSize: '0.78rem', opacity: 0.75 }}>Equipos Registrados</div>
+              <div style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '4px' }}>
+                {totales.equipos?.total || 0} Equipos
+              </div>
+              <div style={{ fontSize: '0.76rem', color: (totales.equipos?.con_problema || 0) > 0 ? '#d97706' : '#16a34a', fontWeight: 600 }}>
+                {totales.equipos?.con_problema || 0} con problema
+              </div>
+            </div>
+            <div className="glass-card" style={{ padding: '16px' }}>
+              <div style={{ fontSize: '0.78rem', opacity: 0.75 }}>Servicios Afectados (CIS)</div>
+              <div style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '4px' }}>
+                {totales.servicios_afectados?.total || 0} CIS
+              </div>
+              <div style={{ fontSize: '0.75rem', opacity: 0.75 }}>
+                {totales.servicios_afectados?.suspendidos || 0} suspendidos &bull; {totales.servicios_afectados?.con_condicion || 0} con condición
+              </div>
+            </div>
+          </div>
+
+          <div className="glass-card" style={{ padding: '20px', overflowX: 'auto' }}>
+            <h3 style={{ margin: '0 0 12px 0', fontSize: '1rem' }}>Resumen por Área / Dirección</h3>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
+                  <th style={{ padding: '8px' }}>Área / División</th>
+                  <th style={{ padding: '8px', textAlign: 'center' }}>PN con problema</th>
+                  <th style={{ padding: '8px', textAlign: 'center' }}>SM con problema</th>
+                  <th style={{ padding: '8px', textAlign: 'center' }}>Servicios (CIS) afectados</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(resumen?.por_area || []).length === 0 ? (
+                  <tr><td colSpan={4} style={{ padding: '12px', opacity: 0.6 }}>Sin áreas con problemas reportados.</td></tr>
+                ) : (resumen?.por_area || []).map((a, i) => (
+                  <tr key={i} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                    <td style={{ padding: '8px' }}><strong>{a.division}</strong> &bull; {a.nombre_division}</td>
+                    <td style={{ padding: '8px', textAlign: 'center', fontWeight: 600 }}>{a.pn_problema}</td>
+                    <td style={{ padding: '8px', textAlign: 'center', fontWeight: 600 }}>{a.sm_problema}</td>
+                    <td style={{ padding: '8px', textAlign: 'center', fontWeight: 600 }}>{a.servicios_afectados}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="glass-card" style={{ padding: '20px', overflowX: 'auto' }}>
+            <h3 style={{ margin: '0 0 12px 0', fontSize: '1rem' }}>Resumen por Laboratorio</h3>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
+                  <th style={{ padding: '8px' }}>Área</th>
+                  <th style={{ padding: '8px' }}>Laboratorio</th>
+                  <th style={{ padding: '8px', textAlign: 'center' }}>PN problema</th>
+                  <th style={{ padding: '8px', textAlign: 'center' }}>SM problema</th>
+                  <th style={{ padding: '8px', textAlign: 'center' }}>CIS afectados</th>
+                  <th style={{ padding: '8px', textAlign: 'center' }}>Suspendidos</th>
+                  <th style={{ padding: '8px', textAlign: 'center' }}>Con condición</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(resumen?.por_laboratorio || []).length === 0 ? (
+                  <tr><td colSpan={7} style={{ padding: '12px', opacity: 0.6 }}>Sin laboratorios con servicios afectados.</td></tr>
+                ) : (resumen?.por_laboratorio || []).map((lb, i) => (
+                  <tr key={i} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                    <td style={{ padding: '8px' }}>{lb.division}</td>
+                    <td style={{ padding: '8px' }}><strong>{lb.laboratorio}</strong> &bull; {lb.nombre_lab}</td>
+                    <td style={{ padding: '8px', textAlign: 'center' }}>{lb.pn_problema}</td>
+                    <td style={{ padding: '8px', textAlign: 'center' }}>{lb.sm_problema}</td>
+                    <td style={{ padding: '8px', textAlign: 'center', fontWeight: 600 }}>{lb.servicios_afectados}</td>
+                    <td style={{ padding: '8px', textAlign: 'center', color: '#dc2626' }}>{lb.suspendidos}</td>
+                    <td style={{ padding: '8px', textAlign: 'center', color: '#d97706' }}>{lb.con_condicion}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="glass-card" style={{ padding: '20px' }}>
+            <h3 style={{ margin: '0 0 10px 0', fontSize: '0.95rem' }}>Catálogo de Estatus Configurados</h3>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+              {estatusList.map(est => (
+                <button
+                  key={est.id_estatus}
+                  type="button"
+                  onClick={() => setEditingEstatus({ isNew: false, ...est })}
+                  className="est-btn-secondary"
+                  style={{ gap: '8px' }}
+                >
+                  <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: est.color_hex }} />
+                  <span>{est.nombre} ({est.codigo})</span>
+                  {est.es_problema && <span style={{ fontSize: '0.7rem', color: '#d97706' }}>[Problema]</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* SUBTAB 2: INVENTARIO PAGINADO DE EQUIPOS */}
+      {subTab === 'equipos' && (
+        <div className="glass-card" style={{ padding: '20px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px', alignItems: 'center' }}>
+            <div className="est-search-box">
+              <Search size={15} />
+              <input
+                type="text"
+                placeholder="Buscar por ID, descripción, marca, modelo, serie o resguardo..."
+                value={eqSearch}
+                onChange={e => { setEqPage(1); setEqSearch(e.target.value); }}
+              />
+            </div>
+            <select value={eqEstatusFiltro} onChange={e => { setEqPage(1); setEqEstatusFiltro(e.target.value); }} className="est-select">
+              <option value="">Todos los estatus</option>
+              {estatusList.map(est => (
+                <option key={est.id_estatus} value={est.id_estatus}>{est.nombre}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setEditingEquipo({
+                isNew: true, id_equipo: '', descripcion: '', marca: '', modelo: '',
+                numero_serie: '', id_resguardo: '', nombre_resguardo: '',
+                id_estatus: defaultEstatusId, observaciones: ''
+              })}
+              className="est-btn-primary"
+            >
+              <Plus size={15} /> Nuevo Equipo
+            </button>
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
+                  <th style={{ padding: '8px' }}>ID</th>
+                  <th style={{ padding: '8px' }}>Descripción</th>
+                  <th style={{ padding: '8px' }}>Marca / Modelo</th>
+                  <th style={{ padding: '8px' }}>Serie</th>
+                  <th style={{ padding: '8px' }}>Resguardo</th>
+                  <th style={{ padding: '8px' }}>Estatus</th>
+                  <th style={{ padding: '8px' }}>SM / PN</th>
+                  <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(equiposPageData.equipos || []).map(eq => (
+                  <tr key={eq.id_equipo} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                    <td style={{ padding: '8px', fontWeight: 700 }}>{eq.id_equipo}</td>
+                    <td style={{ padding: '8px', maxWidth: '280px' }}>
+                      <div>{eq.descripcion}</div>
+                      {eq.observaciones && <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>{eq.observaciones}</div>}
+                    </td>
+                    <td style={{ padding: '8px' }}>{eq.marca} {eq.modelo}</td>
+                    <td style={{ padding: '8px', fontFamily: 'monospace', fontSize: '0.78rem' }}>{eq.numero_serie}</td>
+                    <td style={{ padding: '8px', fontSize: '0.78rem' }}>
+                      {eq.id_resguardo ? `#${eq.id_resguardo} ` : ''}{eq.nombre_resguardo || '—'}
+                    </td>
+                    <td style={{ padding: '8px' }}>
+                      {renderEstatusBadge({ nombre: eq.estatus_nombre, color_hex: eq.estatus_color })}
+                    </td>
+                    <td style={{ padding: '8px', fontSize: '0.74rem' }}>
+                      {eq.sistemas_asignados.map((s, i) => <div key={`s-${i}`}>&bull; SM: {s.nombre}</div>)}
+                      {eq.patrones_asignados.map((p, i) => <div key={`p-${i}`}>&bull; PN: {p.clave}</div>)}
+                      {eq.sistemas_asignados.length === 0 && eq.patrones_asignados.length === 0 && <span style={{ opacity: 0.5 }}>Sin asignar</span>}
+                    </td>
+                    <td style={{ padding: '8px', textAlign: 'right' }}>
+                      <button type="button" onClick={() => setEditingEquipo({ isNew: false, ...eq })} className="est-btn-secondary">
+                        Editar
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', fontSize: '0.8rem' }}>
+            <span>Total: <strong>{equiposPageData.total}</strong> equipos</span>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <button type="button" disabled={eqPage <= 1} onClick={() => setEqPage(p => Math.max(1, p - 1))} className="est-btn-secondary">Anterior</button>
+              <span>Página {eqPage}</span>
+              <button type="button" disabled={eqPage * 20 >= equiposPageData.total} onClick={() => setEqPage(p => p + 1)} className="est-btn-secondary">Siguiente</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 3: COMPOSICIÓN Y ESTATUS DE SM Y PN */}
+      {subTab === 'composicion' && (
+        <div className="glass-card" style={{ padding: '20px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px', alignItems: 'center' }}>
+            <button type="button" onClick={() => setCompTipo('SM')} className={`est-tab-btn ${compTipo === 'SM' ? 'active' : ''}`}>
+              Sistemas de Medición ({sistemasEstado.length})
+            </button>
+            <button type="button" onClick={() => setCompTipo('PN')} className={`est-tab-btn ${compTipo === 'PN' ? 'active' : ''}`}>
+              Patrones Nacionales ({patronesEstado.length})
+            </button>
+            <div className="est-search-box">
+              <Search size={15} />
+              <input
+                type="text"
+                placeholder={`Buscar ${compTipo}...`}
+                value={compSearch}
+                onChange={e => setCompSearch(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
+                  <th style={{ padding: '8px' }}>Clave / ID</th>
+                  <th style={{ padding: '8px' }}>Nombre / Descripción</th>
+                  <th style={{ padding: '8px' }}>Estatus Efectivo</th>
+                  <th style={{ padding: '8px' }}>Equipos asignados</th>
+                  <th style={{ padding: '8px' }}>Observaciones</th>
+                  <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {compList.map(item => {
+                  const idVal = compTipo === 'SM' ? item.id_sm : item.id_patron;
+                  const titulo = compTipo === 'SM' ? item.descripcion : item.nombre;
+                  return (
+                    <tr key={idVal} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                      <td style={{ padding: '8px', fontWeight: 600 }}>{item.clave || `#${idVal}`}</td>
+                      <td style={{ padding: '8px', maxWidth: '340px' }}>{titulo}</td>
+                      <td style={{ padding: '8px' }}>
+                        {renderEstatusBadge(item.effective_estatus)}
+                        {item.equipos_con_problema > 0 && (
+                          <div style={{ fontSize: '0.72rem', color: '#d97706', marginTop: '2px' }}>
+                            {item.equipos_con_problema} equipo(s) con problema
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ padding: '8px', fontSize: '0.76rem' }}>
+                        {item.equipos.length === 0 ? <span style={{ opacity: 0.5 }}>0 equipos</span> : item.equipos.map((e, i) => (
+                          <div key={i}>&bull; #{e.id_equipo} {e.descripcion}</div>
+                        ))}
+                      </td>
+                      <td style={{ padding: '8px', fontSize: '0.76rem', maxWidth: '240px' }}>{item.observaciones || '—'}</td>
+                      <td style={{ padding: '8px', textAlign: 'right' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModalEqQuery('');
+                            setEditingComp({
+                              tipo: compTipo,
+                              id: idVal,
+                              titulo: `${item.clave || ''} ${titulo}`,
+                              id_estatus: item.own_estatus?.id_estatus || defaultEstatusId,
+                              observaciones: item.observaciones || '',
+                              equipos: item.equipos.map(e => ({
+                                id_equipo: e.id_equipo,
+                                descripcion: e.descripcion,
+                                marca: e.marca,
+                                modelo: e.modelo,
+                                es_critico: e.es_critico
+                              }))
+                            });
+                          }}
+                          className="est-btn-secondary"
+                        >
+                          Estatus y Equipos
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 4: SERVICIOS AFECTADOS (CIS) */}
+      {subTab === 'servicios' && (
+        <div className="glass-card" style={{ padding: '20px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
+            <div className="est-search-box">
+              <Search size={15} />
+              <input
+                type="text"
+                placeholder="Buscar servicio afectado por CIS, laboratorio o SM/PN..."
+                value={servSearch}
+                onChange={e => setServSearch(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
+                  <th style={{ padding: '8px' }}>CIS</th>
+                  <th style={{ padding: '8px' }}>Área / Lab</th>
+                  <th style={{ padding: '8px' }}>Origen del fallo</th>
+                  <th style={{ padding: '8px' }}>Estatus Servicio</th>
+                  <th style={{ padding: '8px' }}>Condiciones operativas</th>
+                  <th style={{ padding: '8px', textAlign: 'right' }}>Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredServicios.length === 0 ? (
+                  <tr><td colSpan={6} style={{ padding: '14px', opacity: 0.6 }}>No hay servicios afectados con los estatus actuales.</td></tr>
+                ) : filteredServicios.map((srv, idx) => {
+                  const cond = srv.condicion;
+                  return (
+                    <tr key={`${srv.cis}-${srv.origen_tipo}-${srv.origen_id}-${idx}`} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                      <td style={{ padding: '8px', fontWeight: 700, fontFamily: 'monospace' }}>{srv.cis}</td>
+                      <td style={{ padding: '8px', fontSize: '0.78rem' }}>{srv.division} / {srv.nombre_lab}</td>
+                      <td style={{ padding: '8px', fontSize: '0.78rem' }}>
+                        <strong>{srv.origen_tipo}:</strong> {srv.origen_nombre}
+                        <div style={{ marginTop: '2px' }}>{renderEstatusBadge(srv.origen_estatus)}</div>
+                      </td>
+                      <td style={{ padding: '8px' }}>
+                        {cond ? (
+                          <span style={{
+                            padding: '3px 8px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 600,
+                            background: cond.estatus_servicio === 'SUSPENDIDO' ? 'rgba(220,38,38,0.15)' : 'rgba(217,119,6,0.15)',
+                            color: cond.estatus_servicio === 'SUSPENDIDO' ? '#dc2626' : '#d97706'
+                          }}>
+                            {cond.estatus_servicio}
+                          </span>
+                        ) : <span style={{ opacity: 0.5 }}>Sin definir</span>}
+                      </td>
+                      <td style={{ padding: '8px', fontSize: '0.76rem' }}>
+                        {cond ? (
+                          <div>
+                            {cond.por_sustitucion_equipo && <div>&bull; Sustitución de equipo</div>}
+                            {cond.aumento_incertidumbre && <div>&bull; Aumento de incertidumbre</div>}
+                            {cond.incremento_tiempo && <div>&bull; Incremento de tiempo</div>}
+                            {cond.otra_condicion && <div>&bull; {cond.otra_condicion}</div>}
+                            {cond.observaciones && <div style={{ opacity: 0.75 }}>{cond.observaciones}</div>}
+                          </div>
+                        ) : '—'}
+                      </td>
+                      <td style={{ padding: '8px', textAlign: 'right' }}>
+                        <button
+                          type="button"
+                          onClick={() => setEditingCondicion({
+                            cis: srv.cis,
+                            origen_tipo: srv.origen_tipo,
+                            origen_id: srv.origen_id,
+                            origen_nombre: srv.origen_nombre,
+                            estatus_servicio: cond?.estatus_servicio || 'CON_CONDICION',
+                            por_sustitucion_equipo: cond?.por_sustitucion_equipo || false,
+                            aumento_incertidumbre: cond?.aumento_incertidumbre || false,
+                            incremento_tiempo: cond?.incremento_tiempo || false,
+                            otra_condicion: cond?.otra_condicion || '',
+                            observaciones: cond?.observaciones || ''
+                          })}
+                          className="est-btn-secondary"
+                        >
+                          Definir Condición
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EQUIPO */}
+      {editingEquipo && (
+        <div className="est-modal-backdrop">
+          <div className="est-modal-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>{editingEquipo.isNew ? 'Nuevo Equipo' : `Equipo #${editingEquipo.id_equipo}`}</h3>
+              <button type="button" onClick={() => setEditingEquipo(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
+              <div>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>ID Equipo (numérico)</label>
+                <input type="number" disabled={!editingEquipo.isNew} value={editingEquipo.id_equipo} onChange={e => setEditingEquipo({ ...editingEquipo, id_equipo: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Estatus</label>
+                <select value={editingEquipo.id_estatus} onChange={e => setEditingEquipo({ ...editingEquipo, id_estatus: Number(e.target.value) })} className="est-select" style={{ width: '100%', marginTop: '4px' }}>
+                  {estatusList.map(est => <option key={est.id_estatus} value={est.id_estatus}>{est.nombre}</option>)}
+                </select>
+              </div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Descripción</label>
+                <input type="text" value={editingEquipo.descripcion} onChange={e => setEditingEquipo({ ...editingEquipo, descripcion: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Marca</label>
+                <input type="text" value={editingEquipo.marca} onChange={e => setEditingEquipo({ ...editingEquipo, marca: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Modelo</label>
+                <input type="text" value={editingEquipo.modelo} onChange={e => setEditingEquipo({ ...editingEquipo, modelo: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Número de Serie</label>
+                <input type="text" value={editingEquipo.numero_serie} onChange={e => setEditingEquipo({ ...editingEquipo, numero_serie: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>ID Resguardo (Persona)</label>
+                <input type="number" value={editingEquipo.id_resguardo || ''} onChange={e => setEditingEquipo({ ...editingEquipo, id_resguardo: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+              </div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Nombre Resguardo</label>
+                <input type="text" value={editingEquipo.nombre_resguardo || ''} onChange={e => setEditingEquipo({ ...editingEquipo, nombre_resguardo: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+              </div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Observaciones</label>
+                <textarea rows={4} value={editingEquipo.observaciones || ''} onChange={e => setEditingEquipo({ ...editingEquipo, observaciones: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px', resize: 'vertical' }} />
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button type="button" onClick={() => setEditingEquipo(null)} className="est-btn-secondary">Cancelar</button>
+              <button type="button" onClick={saveEquipo} className="est-btn-primary"><Save size={15} /> Guardar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL COMPOSICIÓN & ESTATUS SM / PN (BUSCADOR ASÍNCRONO DE EQUIPOS) */}
+      {editingComp && (
+        <div className="est-modal-backdrop">
+          <div className="est-modal-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>{editingComp.tipo}: {editingComp.titulo}</h3>
+              <button type="button" onClick={() => setEditingComp(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
+            </div>
+
+            <div style={{ marginBottom: '12px' }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Estatus propio del {editingComp.tipo}</label>
+              <select value={editingComp.id_estatus} onChange={e => setEditingComp({ ...editingComp, id_estatus: Number(e.target.value) })} className="est-select" style={{ width: '100%', marginTop: '4px' }}>
+                {estatusList.map(est => <option key={est.id_estatus} value={est.id_estatus}>{est.nombre}</option>)}
+              </select>
+            </div>
+
+            <div style={{ marginBottom: '14px' }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Observaciones</label>
+              <textarea rows={3} value={editingComp.observaciones} onChange={e => setEditingComp({ ...editingComp, observaciones: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px', resize: 'vertical' }} />
+            </div>
+
+            <div style={{ marginBottom: '10px' }}>
+              <strong style={{ fontSize: '0.84rem' }}>Equipos que lo conforman ({editingComp.equipos.length})</strong>
+              {editingComp.equipos.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px' }}>
+                  {editingComp.equipos.map(eq => (
+                    <span key={eq.id_equipo} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 8px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 600, background: 'var(--cenam-blue-light)', color: 'var(--cenam-blue)', border: '1px solid var(--cenam-blue-border)' }}>
+                      #{eq.id_equipo} {eq.descripcion}
+                      <button type="button" onClick={() => setEditingComp({ ...editingComp, equipos: editingComp.equipos.filter(x => x.id_equipo !== eq.id_equipo) })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, display: 'flex' }}>
+                        <X size={13} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="est-search-box" style={{ marginBottom: '8px' }}>
+              <Search size={14} />
+              <input
+                type="text"
+                placeholder="Buscar equipo en catálogo (ID, marca, modelo, serie, descripción)..."
+                value={modalEqQuery}
+                onChange={e => setModalEqQuery(e.target.value)}
+              />
+            </div>
+
+            <div style={{ maxHeight: '170px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px', background: 'var(--bg-secondary)', marginBottom: '14px' }}>
+              {modalEqLoading ? (
+                <div style={{ padding: '10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Buscando equipos...</div>
+              ) : modalEqResults.length === 0 ? (
+                <div style={{ padding: '10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Sin resultados.</div>
+              ) : modalEqResults.map(eq => {
+                const isAdded = editingComp.equipos.some(x => x.id_equipo === eq.id_equipo);
+                return (
+                  <div
+                    key={eq.id_equipo}
+                    onClick={() => {
+                      if (isAdded) {
+                        setEditingComp({ ...editingComp, equipos: editingComp.equipos.filter(x => x.id_equipo !== eq.id_equipo) });
+                      } else {
+                        setEditingComp({
+                          ...editingComp,
+                          equipos: [...editingComp.equipos, { id_equipo: eq.id_equipo, descripcion: eq.descripcion, marca: eq.marca, modelo: eq.modelo, es_critico: true }]
+                        });
+                      }
+                    }}
+                    style={{
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                      padding: '7px 10px', cursor: 'pointer', fontSize: '0.78rem',
+                      borderBottom: '1px solid var(--border-color)',
+                      background: isAdded ? 'var(--cenam-blue-light)' : 'transparent'
+                    }}
+                  >
+                    <div>
+                      <strong>#{eq.id_equipo}</strong> {eq.descripcion}
+                      <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>{eq.marca} {eq.modelo} &bull; Serie: {eq.numero_serie}</div>
+                    </div>
+                    <span style={{ fontWeight: 700, color: 'var(--cenam-blue)' }}>{isAdded ? '✓ Agregado' : '+ Agregar'}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button type="button" onClick={() => setEditingComp(null)} className="est-btn-secondary">Cancelar</button>
+              <button type="button" onClick={saveComposicion} className="est-btn-primary"><Save size={15} /> Guardar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CONDICIÓN DE SERVICIO (CIS) */}
+      {editingCondicion && (
+        <div className="est-modal-backdrop">
+          <div className="est-modal-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Condición Operativa: {editingCondicion.cis}</h3>
+              <button type="button" onClick={() => setEditingCondicion(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
+            </div>
+            <p style={{ fontSize: '0.82rem', opacity: 0.85, marginTop: 0 }}>Origen: {editingCondicion.origen_tipo} - {editingCondicion.origen_nombre}</p>
+
+            <div style={{ marginBottom: '12px' }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Estatus del Servicio</label>
+              <select value={editingCondicion.estatus_servicio} onChange={e => setEditingCondicion({ ...editingCondicion, estatus_servicio: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }}>
+                <option value="CON_CONDICION">Se sigue realizando con condición especial</option>
+                <option value="SUSPENDIDO">Suspendido temporalmente</option>
+                <option value="NORMAL">Operación normal</option>
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px', fontSize: '0.84rem' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input type="checkbox" checked={editingCondicion.por_sustitucion_equipo} onChange={e => setEditingCondicion({ ...editingCondicion, por_sustitucion_equipo: e.target.checked })} />
+                Por sustitución de equipo
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input type="checkbox" checked={editingCondicion.aumento_incertidumbre} onChange={e => setEditingCondicion({ ...editingCondicion, aumento_incertidumbre: e.target.checked })} />
+                Aumento en la incertidumbre de los resultados
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input type="checkbox" checked={editingCondicion.incremento_tiempo} onChange={e => setEditingCondicion({ ...editingCondicion, incremento_tiempo: e.target.checked })} />
+                Incremento en el tiempo de realización
+              </label>
+            </div>
+
+            <div style={{ marginBottom: '12px' }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Otra condición</label>
+              <input type="text" value={editingCondicion.otra_condicion} onChange={e => setEditingCondicion({ ...editingCondicion, otra_condicion: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+            </div>
+
+            <div style={{ marginBottom: '14px' }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Observaciones detalladas</label>
+              <textarea rows={3} value={editingCondicion.observaciones} onChange={e => setEditingCondicion({ ...editingCondicion, observaciones: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px', resize: 'vertical' }} />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button type="button" onClick={() => setEditingCondicion(null)} className="est-btn-secondary">Cancelar</button>
+              <button type="button" onClick={saveCondicion} className="est-btn-primary"><Save size={15} /> Guardar Condición</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CATÁLOGO DE ESTATUS */}
+      {editingEstatus && (
+        <div className="est-modal-backdrop">
+          <div className="est-modal-card" style={{ maxWidth: '460px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>{editingEstatus.isNew ? 'Agregar Estatus' : `Editar Estatus: ${editingEstatus.codigo}`}</h3>
+              <button type="button" onClick={() => setEditingEstatus(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
+              {editingEstatus.isNew && (
+                <div>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Código (ej. MANTENIMIENTO)</label>
+                  <input type="text" value={editingEstatus.codigo} onChange={e => setEditingEstatus({ ...editingEstatus, codigo: e.target.value.toUpperCase() })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+                </div>
+              )}
+              <div>
+                <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Nombre visible</label>
+                <input type="text" value={editingEstatus.nombre} onChange={e => setEditingEstatus({ ...editingEstatus, nombre: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+              </div>
+              <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                <div>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Color</label>
+                  <input type="color" value={editingEstatus.color_hex} onChange={e => setEditingEstatus({ ...editingEstatus, color_hex: e.target.value })} style={{ display: 'block', marginTop: '4px', height: '34px' }} />
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', marginTop: '16px' }}>
+                  <input type="checkbox" checked={editingEstatus.es_problema} onChange={e => setEditingEstatus({ ...editingEstatus, es_problema: e.target.checked })} />
+                  Contabilizar como problema en resumen
+                </label>
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button type="button" onClick={() => setEditingEstatus(null)} className="est-btn-secondary">Cancelar</button>
+              <button type="button" onClick={saveEstatusCatalogo} className="est-btn-primary"><Save size={15} /> Guardar Estatus</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

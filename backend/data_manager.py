@@ -197,7 +197,48 @@ class DataManager:
                 self.patrones_activos_claves = set(p['clave'].lower() for p in patrones if p['clave'])
                 self.patrones_activos_nombres = set(p['nombre'].lower() for p in patrones if p['nombre'])
 
-            print(f"[*] Catálogos de respaldo cargados: {len(self.sistemas_maestros)} SM, {len(self.patrones_maestros)} PN.")
+            if 'Matriz_Relacion_SQL' in xl.sheet_names:
+                df_mat = xl.parse('Matriz_Relacion_SQL').fillna('')
+                sm_lookup = {s['id']: s for s in self.sistemas_maestros}
+                pn_lookup = {p['id']: p for p in self.patrones_maestros}
+                self.service_to_systems = {}
+                self.service_to_direct_pn = {}
+                for _, row in df_mat.iterrows():
+                    cis = str(row.get('CIS', '')).strip()
+                    if not cis:
+                        continue
+                    parts = cis.split('-')
+                    div_code = parts[0].strip() if len(parts) > 0 else ''
+                    lab_code = parts[1].strip() if len(parts) > 1 else ''
+                    if div_code and lab_code:
+                        self.div_to_labs_map[div_code].add(lab_code)
+
+                    id_sm_raw = row.get('IdtdSistemasReferencia', '')
+                    if id_sm_raw != '' and str(id_sm_raw).replace('.', '', 1).isdigit():
+                        sid = int(float(id_sm_raw))
+                        sm_m = sm_lookup.get(sid, {'id': sid, 'clave': '', 'descripcion': str(row.get('Sistema_Referencia_SQL', '')).strip()})
+                        self.service_to_systems.setdefault(cis, [])
+                        if not any(x['id'] == sid for x in self.service_to_systems[cis]):
+                            self.service_to_systems[cis].append({
+                                'id': sid,
+                                'nombre': sm_m.get('descripcion', ''),
+                                'clave_sm': sm_m.get('clave', '')
+                            })
+
+                    id_pn_raw = row.get('IdPatron', '')
+                    if id_pn_raw != '' and str(id_pn_raw).replace('.', '', 1).isdigit():
+                        pid = int(float(id_pn_raw))
+                        pn_m = pn_lookup.get(pid, {'id': pid, 'clave': str(row.get('Clave_Patron', '')).strip(), 'nombre': str(row.get('Nombre_Patron_SQL', '')).strip()})
+                        self.service_to_direct_pn.setdefault(cis, [])
+                        if not any(x['codigo'] == pn_m.get('clave', '') for x in self.service_to_direct_pn[cis]):
+                            self.service_to_direct_pn[cis].append({
+                                'id': pid,
+                                'codigo': pn_m.get('clave', ''),
+                                'nombre': pn_m.get('nombre', ''),
+                                'custodio': 'CENAM'
+                            })
+
+            print(f"[*] Catálogos de respaldo cargados: {len(self.sistemas_maestros)} SM, {len(self.patrones_maestros)} PN, {len(self.service_to_systems)} CIS con SM, {len(self.service_to_direct_pn)} CIS con PN.")
             return True
         except Exception as e:
             print(f"[!] Error leyendo respaldo SistemasServicios_PN_SQL 1.xlsx: {e}")

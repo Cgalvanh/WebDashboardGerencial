@@ -1,0 +1,773 @@
+"""
+infraestructura_salud_routes.py
+Blueprint de Flask para Salud Operativa de PN, SM y Equipos + Impacto en Servicios (CIS)
+en el esquema [Estrategia].
+"""
+import collections
+from flask import Blueprint, jsonify, request
+import pyodbc
+
+
+def create_salud_blueprint(dm, sql_conn):
+    bp = Blueprint('salud', __name__, url_prefix='/api/salud')
+
+    def get_est_schema():
+        return sql_conn.config.get('schema_estrategia', 'Estrategia')
+
+    def get_conn():
+        return pyodbc.connect(sql_conn.get_connection_string(), timeout=10)
+
+    def _get_estatus_map(cursor, est_schema):
+        cursor.execute(f"""
+            SELECT IdEstatus, Codigo, Nombre, ColorHex, EsProblema, Orden, Activo
+            FROM [{est_schema}].[tcEstatusOperativo]
+            ORDER BY Orden, IdEstatus
+        """)
+        rows = []
+        by_id = {}
+        default_ok = None
+        for eid, cod, nom, col, prob, ordn, act in cursor.fetchall():
+            item = {
+                'id_estatus': int(eid),
+                'codigo': cod,
+                'nombre': nom,
+                'color_hex': col,
+                'es_problema': bool(prob),
+                'orden': int(ordn),
+                'activo': bool(act)
+            }
+            rows.append(item)
+            by_id[int(eid)] = item
+            if not item['es_problema'] and default_ok is None:
+                default_ok = item
+        if default_ok is None and rows:
+            default_ok = rows[0]
+        return rows, by_id, default_ok
+
+    def _compute_impact_context(conn, est_schema):
+        """
+        Calcula el estado efectivo (propio y propagado por equipos) de SM y PN,
+        y los CIS afectados con sus condiciones operativas.
+        """
+        cursor = conn.cursor()
+        estatus_list, estatus_by_id, default_ok = _get_estatus_map(cursor, est_schema)
+        default_id = default_ok['id_estatus'] if default_ok else 1
+
+        # 1. Equipos y su estatus
+        cursor.execute(f"""
+            SELECT e.IdEquipo, e.Descripcion, e.Marca, e.Modelo, e.NumeroSerie,
+                   e.IdResguardoPersona, e.NombreResguardo, e.IdEstatus, ISNULL(e.Observaciones, '')
+            FROM [{est_schema}].[tcEquipos] e
+            WHERE e.Activo = 1
+        """)
+        equipos_map = {}
+        for eid, desc, marca, mod, serie, id_resp, nom_resp, id_est, obs in cursor.fetchall():
+            est_obj = estatus_by_id.get(int(id_est), default_ok)
+            equipos_map[int(eid)] = {
+                'id_equipo': int(eid),
+                'descripcion': desc,
+                'marca': marca or '',
+                'modelo': mod or '',
+                'numero_serie': serie or '',
+                'id_resguardo': id_resp,
+                'nombre_resguardo': nom_resp or '',
+                'id_estatus': int(id_est),
+                'estatus': est_obj,
+                'observaciones': obs or ''
+            }
+
+        # 2. Estado propio de SM y composición SM <-> Equipos
+        cursor.execute(f"SELECT IdtdSistemasReferencia, IdEstatus, ISNULL(Observaciones, '') FROM [{est_schema}].[trEstadoSistema]")
+        sm_own_state = {int(r[0]): {'id_estatus': int(r[1]), 'observaciones': r[2] or ''} for r in cursor.fetchall()}
+
+        cursor.execute(f"SELECT IdtdSistemasReferencia, IdEquipo, EsCritico, ISNULL(Observaciones, '') FROM [{est_schema}].[trSistemaEquipo]")
+        sm_equipos = collections.defaultdict(list)
+        for sid, eid, crit, obs in cursor.fetchall():
+            eq = equipos_map.get(int(eid))
+            if eq:
+                sm_equipos[int(sid)].append({**eq, 'es_critico': bool(crit), 'rel_obs': obs or ''})
+
+        # 3. Estado propio de PN y composición PN <-> Equipos
+        cursor.execute(f"SELECT IdPatron, IdEstatus, ISNULL(Observaciones, '') FROM [{est_schema}].[trEstadoPatron]")
+        pn_own_state = {int(r[0]): {'id_estatus': int(r[1]), 'observaciones': r[2] or ''} for r in cursor.fetchall()}
+
+        cursor.execute(f"SELECT IdPatron, IdEquipo, EsCritico, ISNULL(Observaciones, '') FROM [{est_schema}].[trPatronEquipo]")
+        pn_equipos = collections.defaultdict(list)
+        for pid, eid, crit, obs in cursor.fetchall():
+            eq = equipos_map.get(int(eid))
+            if eq:
+                pn_equipos[int(pid)].append({**eq, 'es_critico': bool(crit), 'rel_obs': obs or ''})
+
+        # 4. Estatus efectivo de SM y PN (propio o peor estatus entre sus equipos)
+        sm_effective = {}
+        for s in dm.sistemas_maestros:
+            sid = int(s['id'])
+            own = sm_own_state.get(sid, {'id_estatus': default_id, 'observaciones': ''})
+            own_est = estatus_by_id.get(own['id_estatus'], default_ok)
+            eqs = sm_equipos.get(sid, [])
+            eq_problems = [e for e in eqs if e['estatus'] and e['estatus']['es_problema']]
+            eff_est = own_est
+            if not (own_est and own_est['es_problema']) and eq_problems:
+                # Propagar el primer estatus problemático de equipo (orden más severo)
+                eq_problems_sorted = sorted(eq_problems, key=lambda x: x['estatus']['orden'], reverse=True)
+                eff_est = eq_problems_sorted[0]['estatus']
+            sm_effective[sid] = {
+                'meta': s,
+                'own_estatus': own_est,
+                'effective_estatus': eff_est,
+                'observaciones': own['observaciones'],
+                'equipos': eqs,
+                'equipos_con_problema': len(eq_problems)
+            }
+
+        pn_effective = {}
+        for p in dm.patrones_maestros:
+            pid = int(p['id'])
+            own = pn_own_state.get(pid, {'id_estatus': default_id, 'observaciones': ''})
+            own_est = estatus_by_id.get(own['id_estatus'], default_ok)
+            eqs = pn_equipos.get(pid, [])
+            eq_problems = [e for e in eqs if e['estatus'] and e['estatus']['es_problema']]
+            eff_est = own_est
+            if not (own_est and own_est['es_problema']) and eq_problems:
+                eq_problems_sorted = sorted(eq_problems, key=lambda x: x['estatus']['orden'], reverse=True)
+                eff_est = eq_problems_sorted[0]['estatus']
+            pn_effective[pid] = {
+                'meta': p,
+                'own_estatus': own_est,
+                'effective_estatus': eff_est,
+                'observaciones': own['observaciones'],
+                'equipos': eqs,
+                'equipos_con_problema': len(eq_problems)
+            }
+
+        # 5. Condiciones guardadas por CIS
+        cursor.execute(f"""
+            SELECT IdCondicion, CIS, OrigenTipo, OrigenId, EstatusServicio,
+                   PorSustitucionEquipo, AumentoIncertidumbre, IncrementoTiempo,
+                   ISNULL(OtraCondicion, ''), ISNULL(Observaciones, '')
+            FROM [{est_schema}].[trServicioImpactoCondicion]
+        """)
+        cond_map = {}
+        for cid, cis, otipo, oid, est_s, sust, incert, tiempo, otra, obs in cursor.fetchall():
+            cond_map[(cis, otipo, int(oid))] = {
+                'id_condicion': int(cid),
+                'cis': cis,
+                'origen_tipo': otipo,
+                'origen_id': int(oid),
+                'estatus_servicio': est_s,
+                'por_sustitucion_equipo': bool(sust),
+                'aumento_incertidumbre': bool(incert),
+                'incremento_tiempo': bool(tiempo),
+                'otra_condicion': otra,
+                'observaciones': obs
+            }
+
+        # 6. Cruzar SM/PN con problemas contra CIS (desde dm.service_to_systems y dm.service_to_direct_pn)
+        servicios_afectados = []
+        seen_cis_orig = set()
+
+        for cis, s_list in (dm.service_to_systems or {}).items():
+            for s_ref in s_list:
+                sid = s_ref.get('id')
+                if not isinstance(sid, int):
+                    try:
+                        sid = int(sid)
+                    except Exception:
+                        continue
+                sm_info = sm_effective.get(sid)
+                if sm_info and sm_info['effective_estatus'] and sm_info['effective_estatus']['es_problema']:
+                    key = (cis, 'SM', sid)
+                    if key in seen_cis_orig:
+                        continue
+                    seen_cis_orig.add(key)
+                    parts = cis.split('-')
+                    div_code = parts[0].strip() if len(parts) > 0 else ''
+                    lab_code = parts[1].strip() if len(parts) > 1 else ''
+                    cond = cond_map.get(key)
+                    servicios_afectados.append({
+                        'cis': cis,
+                        'division': div_code,
+                        'nombre_division': dm.excel_divisiones_map.get(div_code, f"Dirección {div_code}" if div_code else 'General'),
+                        'laboratorio': lab_code,
+                        'nombre_lab': dm.excel_laboratorios_map.get(lab_code, lab_code or 'General'),
+                        'origen_tipo': 'SM',
+                        'origen_id': sid,
+                        'origen_nombre': sm_info['meta'].get('descripcion', ''),
+                        'origen_estatus': sm_info['effective_estatus'],
+                        'condicion': cond
+                    })
+
+        pn_by_clave = {p['clave']: int(p['id']) for p in dm.patrones_maestros if p.get('clave')}
+        for cis, p_list in (dm.service_to_direct_pn or {}).items():
+            for p_ref in p_list:
+                pid = p_ref.get('id') or pn_by_clave.get(p_ref.get('codigo'))
+                if pid is None:
+                    continue
+                pid = int(pid)
+                pn_info = pn_effective.get(pid)
+                if pn_info and pn_info['effective_estatus'] and pn_info['effective_estatus']['es_problema']:
+                    key = (cis, 'PN', pid)
+                    if key in seen_cis_orig:
+                        continue
+                    seen_cis_orig.add(key)
+                    parts = cis.split('-')
+                    div_code = parts[0].strip() if len(parts) > 0 else ''
+                    lab_code = parts[1].strip() if len(parts) > 1 else ''
+                    cond = cond_map.get(key)
+                    servicios_afectados.append({
+                        'cis': cis,
+                        'division': div_code,
+                        'nombre_division': dm.excel_divisiones_map.get(div_code, f"Dirección {div_code}" if div_code else 'General'),
+                        'laboratorio': lab_code,
+                        'nombre_lab': dm.excel_laboratorios_map.get(lab_code, lab_code or 'General'),
+                        'origen_tipo': 'PN',
+                        'origen_id': pid,
+                        'origen_nombre': f"{pn_info['meta'].get('clave', '')} - {pn_info['meta'].get('nombre', '')}",
+                        'origen_estatus': pn_info['effective_estatus'],
+                        'condicion': cond
+                    })
+
+        return estatus_list, equipos_map, sm_effective, pn_effective, servicios_afectados
+
+    # --------------------------------------------------------------------------
+    # CATÁLOGO DE ESTATUS OPERATIVO
+    # --------------------------------------------------------------------------
+    @bp.route('/estatus', methods=['GET'])
+    def get_estatus():
+        try:
+            est_schema = get_est_schema()
+            conn = get_conn()
+            cursor = conn.cursor()
+            rows, _, _ = _get_estatus_map(cursor, est_schema)
+            conn.close()
+            return jsonify({'estatus': rows})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
+    @bp.route('/estatus', methods=['POST'])
+    def create_estatus():
+        try:
+            est_schema = get_est_schema()
+            data = request.get_json(silent=True) or {}
+            codigo = (data.get('codigo') or '').strip().upper()
+            nombre = (data.get('nombre') or '').strip()
+            color_hex = (data.get('color_hex') or '#64748b').strip()
+            es_problema = 1 if data.get('es_problema', False) else 0
+            orden = int(data.get('orden', 10))
+            if not codigo or not nombre:
+                return jsonify({'success': False, 'error': 'Código y nombre son obligatorios'}), 400
+
+            conn = get_conn()
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                INSERT INTO [{est_schema}].[tcEstatusOperativo] (Codigo, Nombre, ColorHex, EsProblema, Orden, Activo)
+                VALUES (?, ?, ?, ?, ?, 1)
+            """, (codigo, nombre, color_hex, es_problema, orden))
+            conn.commit()
+            conn.close()
+            return jsonify({'success': True})
+        except Exception as e:
+            return jsonify({'success': False, 'error': str(e)}), 500
+
+    @bp.route('/estatus/<int:id_estatus>', methods=['PUT'])
+    def update_estatus(id_estatus):
+        try:
+            est_schema = get_est_schema()
+            data = request.get_json(silent=True) or {}
+            nombre = (data.get('nombre') or '').strip()
+            color_hex = (data.get('color_hex') or '#64748b').strip()
+            es_problema = 1 if data.get('es_problema', False) else 0
+            orden = int(data.get('orden', 1))
+            activo = 1 if data.get('activo', True) else 0
+
+            conn = get_conn()
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                UPDATE [{est_schema}].[tcEstatusOperativo]
+                SET Nombre = ?, ColorHex = ?, EsProblema = ?, Orden = ?, Activo = ?
+                WHERE IdEstatus = ?
+            """, (nombre, color_hex, es_problema, orden, activo, id_estatus))
+            conn.commit()
+            conn.close()
+            return jsonify({'success': True})
+        except Exception as e:
+            return jsonify({'success': False, 'error': str(e)}), 500
+
+    # --------------------------------------------------------------------------
+    # INVENTARIO DE EQUIPOS (BÚSQUEDA PAGINADA EFICIENTE EN SQL)
+    # --------------------------------------------------------------------------
+    @bp.route('/equipos', methods=['GET'])
+    def get_equipos_paginados():
+        try:
+            est_schema = get_est_schema()
+            search = (request.args.get('search') or '').strip()
+            estatus_id = request.args.get('estatus_id', type=int)
+            page = max(1, request.args.get('page', default=1, type=int))
+            page_size = min(100, max(5, request.args.get('page_size', default=25, type=int)))
+            offset = (page - 1) * page_size
+
+            where_clauses = ["e.Activo = 1"]
+            params = []
+            if estatus_id:
+                where_clauses.append("e.IdEstatus = ?")
+                params.append(estatus_id)
+            if search:
+                like = f"%{search}%"
+                where_clauses.append("""(
+                    CAST(e.IdEquipo AS NVARCHAR(30)) LIKE ?
+                    OR e.Descripcion LIKE ?
+                    OR ISNULL(e.Marca, '') LIKE ?
+                    OR ISNULL(e.Modelo, '') LIKE ?
+                    OR ISNULL(e.NumeroSerie, '') LIKE ?
+                    OR ISNULL(e.NombreResguardo, '') LIKE ?
+                    OR CAST(ISNULL(e.IdResguardoPersona, '') AS NVARCHAR(30)) LIKE ?
+                )""")
+                params.extend([like] * 7)
+
+            where_sql = " AND ".join(where_clauses)
+            conn = get_conn()
+            cursor = conn.cursor()
+
+            cursor.execute(f"SELECT COUNT(*) FROM [{est_schema}].[tcEquipos] e WHERE {where_sql}", params)
+            total = int(cursor.fetchone()[0])
+
+            cursor.execute(f"""
+                SELECT e.IdEquipo, e.Descripcion, ISNULL(e.Marca, ''), ISNULL(e.Modelo, ''),
+                       ISNULL(e.NumeroSerie, ''), e.IdResguardoPersona, ISNULL(e.NombreResguardo, ''),
+                       e.IdEstatus, st.Codigo, st.Nombre, st.ColorHex, st.EsProblema,
+                       ISNULL(e.Observaciones, '')
+                FROM [{est_schema}].[tcEquipos] e
+                INNER JOIN [{est_schema}].[tcEstatusOperativo] st ON e.IdEstatus = st.IdEstatus
+                WHERE {where_sql}
+                ORDER BY e.IdEquipo
+                OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+            """, params + [offset, page_size])
+
+            items = []
+            eq_ids = []
+            for r in cursor.fetchall():
+                eid = int(r[0])
+                eq_ids.append(eid)
+                items.append({
+                    'id_equipo': eid,
+                    'descripcion': r[1],
+                    'marca': r[2],
+                    'modelo': r[3],
+                    'numero_serie': r[4],
+                    'id_resguardo': r[5],
+                    'nombre_resguardo': r[6],
+                    'id_estatus': int(r[7]),
+                    'estatus_codigo': r[8],
+                    'estatus_nombre': r[9],
+                    'estatus_color': r[10],
+                    'es_problema': bool(r[11]),
+                    'observaciones': r[12],
+                    'sistemas_asignados': [],
+                    'patrones_asignados': []
+                })
+
+            if eq_ids:
+                sm_lookup = {int(s['id']): s for s in dm.sistemas_maestros}
+                pn_lookup = {int(p['id']): p for p in dm.patrones_maestros}
+                placeholders = ",".join("?" * len(eq_ids))
+
+                cursor.execute(f"SELECT IdEquipo, IdtdSistemasReferencia FROM [{est_schema}].[trSistemaEquipo] WHERE IdEquipo IN ({placeholders})", eq_ids)
+                sm_by_eq = collections.defaultdict(list)
+                for eid, sid in cursor.fetchall():
+                    m = sm_lookup.get(int(sid), {'descripcion': f'SM #{sid}'})
+                    sm_by_eq[int(eid)].append({'id': int(sid), 'nombre': m.get('descripcion', '')})
+
+                cursor.execute(f"SELECT IdEquipo, IdPatron FROM [{est_schema}].[trPatronEquipo] WHERE IdEquipo IN ({placeholders})", eq_ids)
+                pn_by_eq = collections.defaultdict(list)
+                for eid, pid in cursor.fetchall():
+                    m = pn_lookup.get(int(pid), {'clave': f'PN-{pid}', 'nombre': ''})
+                    pn_by_eq[int(eid)].append({'id': int(pid), 'clave': m.get('clave', ''), 'nombre': m.get('nombre', '')})
+
+                for it in items:
+                    it['sistemas_asignados'] = sm_by_eq.get(it['id_equipo'], [])
+                    it['patrones_asignados'] = pn_by_eq.get(it['id_equipo'], [])
+
+            conn.close()
+            return jsonify({
+                'total': total,
+                'page': page,
+                'page_size': page_size,
+                'equipos': items
+            })
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
+    @bp.route('/equipos', methods=['POST'])
+    def create_equipo():
+        try:
+            est_schema = get_est_schema()
+            data = request.get_json(silent=True) or {}
+            id_equipo = int(data['id_equipo'])
+            descripcion = (data.get('descripcion') or '').strip()
+            if not descripcion:
+                return jsonify({'success': False, 'error': 'La descripción es obligatoria'}), 400
+
+            conn = get_conn()
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                INSERT INTO [{est_schema}].[tcEquipos]
+                (IdEquipo, Descripcion, Marca, Modelo, NumeroSerie, IdResguardoPersona, NombreResguardo, IdEstatus, Observaciones, Activo, Usuario)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+            """, (
+                id_equipo,
+                descripcion,
+                (data.get('marca') or '').strip(),
+                (data.get('modelo') or '').strip(),
+                (data.get('numero_serie') or '').strip(),
+                int(data['id_resguardo']) if str(data.get('id_resguardo', '')).strip().isdigit() else None,
+                (data.get('nombre_resguardo') or '').strip(),
+                int(data['id_estatus']),
+                (data.get('observaciones') or '').strip(),
+                (data.get('usuario') or 'administrador').strip()
+            ))
+            conn.commit()
+            conn.close()
+            return jsonify({'success': True, 'id_equipo': id_equipo})
+        except Exception as e:
+            return jsonify({'success': False, 'error': str(e)}), 500
+
+    @bp.route('/equipos/<int:id_equipo>', methods=['PUT'])
+    def update_equipo(id_equipo):
+        try:
+            est_schema = get_est_schema()
+            data = request.get_json(silent=True) or {}
+            conn = get_conn()
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                UPDATE [{est_schema}].[tcEquipos]
+                SET Descripcion = ?, Marca = ?, Modelo = ?, NumeroSerie = ?,
+                    IdResguardoPersona = ?, NombreResguardo = ?, IdEstatus = ?,
+                    Observaciones = ?, Usuario = ?, FechaActualizacion = SYSDATETIME()
+                WHERE IdEquipo = ?
+            """, (
+                (data.get('descripcion') or '').strip(),
+                (data.get('marca') or '').strip(),
+                (data.get('modelo') or '').strip(),
+                (data.get('numero_serie') or '').strip(),
+                int(data['id_resguardo']) if str(data.get('id_resguardo', '')).strip().isdigit() else None,
+                (data.get('nombre_resguardo') or '').strip(),
+                int(data['id_estatus']),
+                (data.get('observaciones') or '').strip(),
+                (data.get('usuario') or 'administrador').strip(),
+                id_equipo
+            ))
+            conn.commit()
+            conn.close()
+            return jsonify({'success': True, 'id_equipo': id_equipo})
+        except Exception as e:
+            return jsonify({'success': False, 'error': str(e)}), 500
+
+    # --------------------------------------------------------------------------
+    # ESTADO Y COMPOSICIÓN DE SM Y PN
+    # --------------------------------------------------------------------------
+    @bp.route('/sistemas-estado', methods=['GET'])
+    def get_sistemas_estado():
+        try:
+            est_schema = get_est_schema()
+            conn = get_conn()
+            _, _, sm_effective, _, _ = _compute_impact_context(conn, est_schema)
+            conn.close()
+            sistemas = [
+                {
+                    'id_sm': sid,
+                    'clave': info['meta'].get('clave', ''),
+                    'descripcion': info['meta'].get('descripcion', ''),
+                    'direccion': info['meta'].get('direccion', ''),
+                    'own_estatus': info['own_estatus'],
+                    'effective_estatus': info['effective_estatus'],
+                    'observaciones': info['observaciones'],
+                    'equipos': info['equipos'],
+                    'equipos_con_problema': info['equipos_con_problema']
+                }
+                for sid, info in sorted(sm_effective.items(), key=lambda x: x[1]['meta'].get('descripcion', ''))
+            ]
+            return jsonify({'total': len(sistemas), 'sistemas': sistemas})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
+    @bp.route('/sistemas/<int:id_sm>/estado', methods=['POST'])
+    def save_sistema_estado(id_sm):
+        try:
+            est_schema = get_est_schema()
+            data = request.get_json(silent=True) or {}
+            id_estatus = int(data['id_estatus'])
+            observaciones = (data.get('observaciones') or '').strip()
+            equipos = data.get('equipos') or []
+            usuario = (data.get('usuario') or 'administrador').strip()
+
+            conn = get_conn()
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                MERGE [{est_schema}].[trEstadoSistema] AS tgt
+                USING (SELECT ? AS IdSM) AS src ON tgt.IdtdSistemasReferencia = src.IdSM
+                WHEN MATCHED THEN UPDATE SET IdEstatus = ?, Observaciones = ?, Usuario = ?, FechaActualizacion = SYSDATETIME()
+                WHEN NOT MATCHED THEN INSERT (IdtdSistemasReferencia, IdEstatus, Observaciones, Usuario) VALUES (?, ?, ?, ?);
+            """, (id_sm, id_estatus, observaciones, usuario, id_sm, id_estatus, observaciones, usuario))
+
+            cursor.execute(f"DELETE FROM [{est_schema}].[trSistemaEquipo] WHERE IdtdSistemasReferencia = ?", (id_sm,))
+            for eq in equipos:
+                eid = int(eq['id_equipo']) if isinstance(eq, dict) else int(eq)
+                crit = 1 if (isinstance(eq, dict) and eq.get('es_critico', True)) else 0
+                cursor.execute(f"""
+                    INSERT INTO [{est_schema}].[trSistemaEquipo] (IdtdSistemasReferencia, IdEquipo, EsCritico, Usuario)
+                    VALUES (?, ?, ?, ?)
+                """, (id_sm, eid, crit, usuario))
+
+            conn.commit()
+            conn.close()
+            return jsonify({'success': True, 'id_sm': id_sm})
+        except Exception as e:
+            return jsonify({'success': False, 'error': str(e)}), 500
+
+    @bp.route('/patrones-estado', methods=['GET'])
+    def get_patrones_estado():
+        try:
+            est_schema = get_est_schema()
+            conn = get_conn()
+            _, _, _, pn_effective, _ = _compute_impact_context(conn, est_schema)
+            conn.close()
+            patrones = [
+                {
+                    'id_patron': pid,
+                    'clave': info['meta'].get('clave', ''),
+                    'nombre': info['meta'].get('nombre', ''),
+                    'direccion': info['meta'].get('direccion', ''),
+                    'own_estatus': info['own_estatus'],
+                    'effective_estatus': info['effective_estatus'],
+                    'observaciones': info['observaciones'],
+                    'equipos': info['equipos'],
+                    'equipos_con_problema': info['equipos_con_problema']
+                }
+                for pid, info in sorted(pn_effective.items(), key=lambda x: x[1]['meta'].get('clave', ''))
+            ]
+            return jsonify({'total': len(patrones), 'patrones': patrones})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
+    @bp.route('/patrones/<int:id_pn>/estado', methods=['POST'])
+    def save_patron_estado(id_pn):
+        try:
+            est_schema = get_est_schema()
+            data = request.get_json(silent=True) or {}
+            id_estatus = int(data['id_estatus'])
+            observaciones = (data.get('observaciones') or '').strip()
+            equipos = data.get('equipos') or []
+            usuario = (data.get('usuario') or 'administrador').strip()
+
+            conn = get_conn()
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                MERGE [{est_schema}].[trEstadoPatron] AS tgt
+                USING (SELECT ? AS IdPN) AS src ON tgt.IdPatron = src.IdPN
+                WHEN MATCHED THEN UPDATE SET IdEstatus = ?, Observaciones = ?, Usuario = ?, FechaActualizacion = SYSDATETIME()
+                WHEN NOT MATCHED THEN INSERT (IdPatron, IdEstatus, Observaciones, Usuario) VALUES (?, ?, ?, ?);
+            """, (id_pn, id_estatus, observaciones, usuario, id_pn, id_estatus, observaciones, usuario))
+
+            cursor.execute(f"DELETE FROM [{est_schema}].[trPatronEquipo] WHERE IdPatron = ?", (id_pn,))
+            for eq in equipos:
+                eid = int(eq['id_equipo']) if isinstance(eq, dict) else int(eq)
+                crit = 1 if (isinstance(eq, dict) and eq.get('es_critico', True)) else 0
+                cursor.execute(f"""
+                    INSERT INTO [{est_schema}].[trPatronEquipo] (IdPatron, IdEquipo, EsCritico, Usuario)
+                    VALUES (?, ?, ?, ?)
+                """, (id_pn, eid, crit, usuario))
+
+            conn.commit()
+            conn.close()
+            return jsonify({'success': True, 'id_patron': id_pn})
+        except Exception as e:
+            return jsonify({'success': False, 'error': str(e)}), 500
+
+    # --------------------------------------------------------------------------
+    # SERVICIOS AFECTADOS (CIS) Y CONDICIONES OPERATIVAS
+    # --------------------------------------------------------------------------
+    @bp.route('/servicios-afectados', methods=['GET'])
+    def get_servicios_afectados():
+        try:
+            est_schema = get_est_schema()
+            search = (request.args.get('search') or '').strip().lower()
+            division = (request.args.get('division') or '').strip()
+            conn = get_conn()
+            _, _, _, _, servicios = _compute_impact_context(conn, est_schema)
+            conn.close()
+
+            if division:
+                servicios = [s for s in servicios if s['division'] == division]
+            if search:
+                servicios = [
+                    s for s in servicios
+                    if search in s['cis'].lower() or search in s['origen_nombre'].lower() or search in s['nombre_lab'].lower()
+                ]
+            return jsonify({'total': len(servicios), 'servicios': servicios})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
+    @bp.route('/servicios-condicion', methods=['POST'])
+    def save_servicio_condicion():
+        try:
+            est_schema = get_est_schema()
+            data = request.get_json(silent=True) or {}
+            cis = (data.get('cis') or '').strip()
+            origen_tipo = (data.get('origen_tipo') or 'GENERAL').upper()
+            origen_id = int(data.get('origen_id') or 0)
+            estatus_serv = (data.get('estatus_servicio') or 'CON_CONDICION').upper()
+            if not cis or estatus_serv not in ('NORMAL', 'CON_CONDICION', 'SUSPENDIDO'):
+                return jsonify({'success': False, 'error': 'Datos inválidos para condición de servicio'}), 400
+
+            sust = 1 if data.get('por_sustitucion_equipo') else 0
+            incert = 1 if data.get('aumento_incertidumbre') else 0
+            tiempo = 1 if data.get('incremento_tiempo') else 0
+            otra = (data.get('otra_condicion') or '').strip()
+            obs = (data.get('observaciones') or '').strip()
+            usuario = (data.get('usuario') or 'administrador').strip()
+
+            conn = get_conn()
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                MERGE [{est_schema}].[trServicioImpactoCondicion] AS tgt
+                USING (SELECT ? AS CIS, ? AS OrigenTipo, ? AS OrigenId) AS src
+                ON tgt.CIS = src.CIS AND tgt.OrigenTipo = src.OrigenTipo AND tgt.OrigenId = src.OrigenId
+                WHEN MATCHED THEN UPDATE SET
+                    EstatusServicio = ?, PorSustitucionEquipo = ?, AumentoIncertidumbre = ?,
+                    IncrementoTiempo = ?, OtraCondicion = ?, Observaciones = ?,
+                    Usuario = ?, FechaActualizacion = SYSDATETIME()
+                WHEN NOT MATCHED THEN INSERT (
+                    CIS, OrigenTipo, OrigenId, EstatusServicio, PorSustitucionEquipo,
+                    AumentoIncertidumbre, IncrementoTiempo, OtraCondicion, Observaciones, Usuario
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """, (
+                cis, origen_tipo, origen_id,
+                estatus_serv, sust, incert, tiempo, otra, obs, usuario,
+                cis, origen_tipo, origen_id, estatus_serv, sust, incert, tiempo, otra, obs, usuario
+            ))
+            conn.commit()
+            conn.close()
+            return jsonify({'success': True, 'cis': cis})
+        except Exception as e:
+            return jsonify({'success': False, 'error': str(e)}), 500
+
+    # --------------------------------------------------------------------------
+    # RESUMEN GERENCIAL (TOTAL, POR ÁREA Y POR LABORATORIO)
+    # --------------------------------------------------------------------------
+    @bp.route('/resumen-gerencial', methods=['GET'])
+    def get_resumen_gerencial():
+        try:
+            est_schema = get_est_schema()
+            conn = get_conn()
+            estatus_list, equipos_map, sm_effective, pn_effective, servicios_afectados = _compute_impact_context(conn, est_schema)
+            conn.close()
+
+            def count_by_status(items_iter):
+                counts = collections.Counter()
+                problemas = 0
+                total = 0
+                for est in items_iter:
+                    total += 1
+                    if est:
+                        counts[est['codigo']] += 1
+                        if est['es_problema']:
+                            problemas += 1
+                return {'total': total, 'con_problema': problemas, 'por_estatus': dict(counts)}
+
+            pn_stats = count_by_status(v['effective_estatus'] for v in pn_effective.values())
+            sm_stats = count_by_status(v['effective_estatus'] for v in sm_effective.values())
+            eq_stats = count_by_status(v['estatus'] for v in equipos_map.values())
+
+            serv_suspendidos = sum(1 for s in servicios_afectados if s['condicion'] and s['condicion']['estatus_servicio'] == 'SUSPENDIDO')
+            serv_con_condicion = sum(1 for s in servicios_afectados if s['condicion'] and s['condicion']['estatus_servicio'] == 'CON_CONDICION')
+
+            # Desglose por Área / Dirección
+            area_map = collections.defaultdict(lambda: {
+                'division': '', 'nombre_division': '',
+                'pn_problema': 0, 'sm_problema': 0, 'servicios_afectados': set()
+            })
+            for p_info in pn_effective.values():
+                if p_info['effective_estatus'] and p_info['effective_estatus']['es_problema']:
+                    div = str(p_info['meta'].get('direccion') or 'General').strip()
+                    area_map[div]['division'] = div
+                    area_map[div]['nombre_division'] = dm.excel_divisiones_map.get(div, f"Dirección {div}")
+                    area_map[div]['pn_problema'] += 1
+
+            for s_info in sm_effective.values():
+                if s_info['effective_estatus'] and s_info['effective_estatus']['es_problema']:
+                    div = str(s_info['meta'].get('direccion') or 'General').strip()
+                    area_map[div]['division'] = div
+                    area_map[div]['nombre_division'] = dm.excel_divisiones_map.get(div, f"Dirección {div}")
+                    area_map[div]['sm_problema'] += 1
+
+            lab_map = collections.defaultdict(lambda: {
+                'division': '', 'nombre_division': '', 'laboratorio': '', 'nombre_lab': '',
+                'sm_problema': set(), 'pn_problema': set(), 'servicios_afectados': set(),
+                'suspendidos': 0, 'con_condicion': 0
+            })
+            for s in servicios_afectados:
+                div = s['division'] or 'General'
+                area_map[div]['division'] = div
+                area_map[div]['nombre_division'] = s['nombre_division']
+                area_map[div]['servicios_afectados'].add(s['cis'])
+
+                lkey = (div, s['laboratorio'] or 'General')
+                lab_map[lkey]['division'] = div
+                lab_map[lkey]['nombre_division'] = s['nombre_division']
+                lab_map[lkey]['laboratorio'] = s['laboratorio'] or 'General'
+                lab_map[lkey]['nombre_lab'] = s['nombre_lab']
+                lab_map[lkey]['servicios_afectados'].add(s['cis'])
+                if s['origen_tipo'] == 'SM':
+                    lab_map[lkey]['sm_problema'].add(s['origen_id'])
+                elif s['origen_tipo'] == 'PN':
+                    lab_map[lkey]['pn_problema'].add(s['origen_id'])
+                if s['condicion']:
+                    if s['condicion']['estatus_servicio'] == 'SUSPENDIDO':
+                        lab_map[lkey]['suspendidos'] += 1
+                    elif s['condicion']['estatus_servicio'] == 'CON_CONDICION':
+                        lab_map[lkey]['con_condicion'] += 1
+
+            por_area = [
+                {
+                    'division': v['division'],
+                    'nombre_division': v['nombre_division'],
+                    'pn_problema': v['pn_problema'],
+                    'sm_problema': v['sm_problema'],
+                    'servicios_afectados': len(v['servicios_afectados'])
+                }
+                for v in sorted(area_map.values(), key=lambda x: x['division'])
+            ]
+            por_laboratorio = [
+                {
+                    'division': v['division'],
+                    'nombre_division': v['nombre_division'],
+                    'laboratorio': v['laboratorio'],
+                    'nombre_lab': v['nombre_lab'],
+                    'pn_problema': len(v['pn_problema']),
+                    'sm_problema': len(v['sm_problema']),
+                    'servicios_afectados': len(v['servicios_afectados']),
+                    'suspendidos': v['suspendidos'],
+                    'con_condicion': v['con_condicion']
+                }
+                for v in sorted(lab_map.values(), key=lambda x: (x['division'], x['laboratorio']))
+            ]
+
+            return jsonify({
+                'estatus_catalogo': estatus_list,
+                'totales': {
+                    'pn': pn_stats,
+                    'sm': sm_stats,
+                    'equipos': eq_stats,
+                    'servicios_afectados': {
+                        'total': len({s['cis'] for s in servicios_afectados}),
+                        'suspendidos': serv_suspendidos,
+                        'con_condicion': serv_con_condicion
+                    }
+                },
+                'por_area': por_area,
+                'por_laboratorio': por_laboratorio
+            })
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
+    return bp
