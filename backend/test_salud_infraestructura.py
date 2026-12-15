@@ -55,9 +55,13 @@ class TestSaludInfraestructura(unittest.TestCase):
     def test_03_equipos_paginated_search_and_crud(self, mock_connect):
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
-        mock_cursor.fetchone.return_value = [1]
+        mock_cursor.fetchone.side_effect = [
+            [1],  # _ensure_equipos_seeded COUNT(*) WHERE NoInventario IS NOT NULL
+            [1],  # SELECT COUNT(*) paginated
+            [1099]  # SELECT MAX(IdEquipo)+1 if needed
+        ]
         mock_cursor.fetchall.side_effect = [
-            [(1001, 'Multímetro', 'Fluke', '8588A', 'FLK-001', 101, 'Laura', 1, 'COMPLETO', 'Completo', '#16a34a', 0, 'OK')],
+            [(1001, '510308103197', 'Multímetro', 'Fluke', '8588A', 'FLK-001', 101, 'Laura', 1, 'COMPLETO', 'Completo', '#16a34a', 0, 'OK')],
             [],  # trSistemaEquipo
             []   # trPatronEquipo
         ]
@@ -152,6 +156,16 @@ class TestSaludInfraestructura(unittest.TestCase):
         self.assertTrue(ok)
         self.assertGreater(len(dm_test.service_to_systems), 1000)
         self.assertGreater(len(dm_test.service_to_direct_pn), 200)
+
+    def test_07_equipos_costeo_excel_parsed(self):
+        from infraestructura_salud_routes import parse_equipos_costeo_excel, DEFAULT_EQUIPOS_EXCEL
+        if not os.path.exists(DEFAULT_EQUIPOS_EXCEL):
+            self.skipTest('Equipos costeo.xlsx no presente')
+        items = parse_equipos_costeo_excel(DEFAULT_EQUIPOS_EXCEL)
+        self.assertEqual(len(items), 1808)
+        invs = {it['no_inventario'] for it in items}
+        self.assertIn('510308103197', invs)
+        self.assertIn('C00099', invs)
 
 
 if __name__ == '__main__':

@@ -313,6 +313,7 @@ IF OBJECT_ID('[Estrategia].[tcEquipos]', 'U') IS NULL
 BEGIN
     CREATE TABLE [Estrategia].[tcEquipos] (
         [IdEquipo] INT NOT NULL PRIMARY KEY,
+        [NoInventario] NVARCHAR(80) NULL,
         [Descripcion] NVARCHAR(500) NOT NULL,
         [Marca] NVARCHAR(150) NULL,
         [Modelo] NVARCHAR(150) NULL,
@@ -326,10 +327,18 @@ BEGIN
         [FechaActualizacion] DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
         CONSTRAINT FK_Estrategia_Equipos_Estatus FOREIGN KEY ([IdEstatus]) REFERENCES [Estrategia].[tcEstatusOperativo]([IdEstatus])
     );
+    CREATE INDEX IX_Estrategia_Equipos_NoInv ON [Estrategia].[tcEquipos]([NoInventario]);
     CREATE INDEX IX_Estrategia_Equipos_Serie ON [Estrategia].[tcEquipos]([NumeroSerie]);
     CREATE INDEX IX_Estrategia_Equipos_Marca ON [Estrategia].[tcEquipos]([Marca]);
     CREATE INDEX IX_Estrategia_Equipos_Estatus ON [Estrategia].[tcEquipos]([IdEstatus]);
     CREATE INDEX IX_Estrategia_Equipos_Resguardo ON [Estrategia].[tcEquipos]([IdResguardoPersona]);
+END
+GO
+
+IF COL_LENGTH('[Estrategia].[tcEquipos]', 'NoInventario') IS NULL
+BEGIN
+    ALTER TABLE [Estrategia].[tcEquipos] ADD [NoInventario] NVARCHAR(80) NULL;
+    CREATE INDEX IX_Estrategia_Equipos_NoInv ON [Estrategia].[tcEquipos]([NoInventario]);
 END
 GO
 

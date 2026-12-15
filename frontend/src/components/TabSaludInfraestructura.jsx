@@ -228,6 +228,25 @@ export default function TabSaludInfraestructura({ apiBase }) {
     }
   };
 
+  const handleSyncEquiposExcel = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${apiBase}/salud/equipos/importar-excel`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(`Equipos sincronizados: ${data.stats?.insertados || 0} nuevos, ${data.stats?.actualizados || 0} actualizados.`);
+        fetchEquipos();
+        fetchCore();
+      } else {
+        setError(data.error || 'Error sincronizando Equipos costeo.xlsx');
+      }
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const renderEstatusBadge = (est) => {
     if (!est) return null;
     const color = est.color_hex || '#64748b';
@@ -431,7 +450,7 @@ export default function TabSaludInfraestructura({ apiBase }) {
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Buscar por ID, descripción, marca, modelo, serie o resguardo..."
+                placeholder="Buscar por No. Inventario, ID, descripción, marca, modelo, serie..."
                 value={eqSearch}
                 onChange={e => { setEqPage(1); setEqSearch(e.target.value); }}
               />
@@ -444,8 +463,16 @@ export default function TabSaludInfraestructura({ apiBase }) {
             </select>
             <button
               type="button"
+              onClick={handleSyncEquiposExcel}
+              className="est-btn-secondary"
+              disabled={loading}
+            >
+              Sincronizar Equipos Excel
+            </button>
+            <button
+              type="button"
               onClick={() => setEditingEquipo({
-                isNew: true, id_equipo: '', descripcion: '', marca: '', modelo: '',
+                isNew: true, id_equipo: '', no_inventario: '', descripcion: '', marca: '', modelo: '',
                 numero_serie: '', id_resguardo: '', nombre_resguardo: '',
                 id_estatus: defaultEstatusId, observaciones: ''
               })}
@@ -459,7 +486,7 @@ export default function TabSaludInfraestructura({ apiBase }) {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px' }}>ID</th>
+                  <th style={{ padding: '8px' }}>No. Inventario / ID</th>
                   <th style={{ padding: '8px' }}>Descripción</th>
                   <th style={{ padding: '8px' }}>Marca / Modelo</th>
                   <th style={{ padding: '8px' }}>Serie</th>
@@ -472,7 +499,9 @@ export default function TabSaludInfraestructura({ apiBase }) {
               <tbody>
                 {(equiposPageData.equipos || []).map(eq => (
                   <tr key={eq.id_equipo} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                    <td style={{ padding: '8px', fontWeight: 700 }}>{eq.id_equipo}</td>
+                    <td style={{ padding: '8px', fontWeight: 700, fontFamily: 'monospace', fontSize: '0.78rem' }}>
+                      {eq.no_inventario || `#${eq.id_equipo}`}
+                    </td>
                     <td style={{ padding: '8px', maxWidth: '280px' }}>
                       <div>{eq.descripcion}</div>
                       {eq.observaciones && <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>{eq.observaciones}</div>}
@@ -702,8 +731,8 @@ export default function TabSaludInfraestructura({ apiBase }) {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
               <div>
-                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>ID Equipo (numérico)</label>
-                <input type="number" disabled={!editingEquipo.isNew} value={editingEquipo.id_equipo} onChange={e => setEditingEquipo({ ...editingEquipo, id_equipo: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>No. Inventario</label>
+                <input type="text" value={editingEquipo.no_inventario || ''} onChange={e => setEditingEquipo({ ...editingEquipo, no_inventario: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
               </div>
               <div>
                 <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Estatus</label>
@@ -823,7 +852,7 @@ export default function TabSaludInfraestructura({ apiBase }) {
                     }}
                   >
                     <div>
-                      <strong>#{eq.id_equipo}</strong> {eq.descripcion}
+                      <strong>{eq.no_inventario || `#${eq.id_equipo}`}</strong> &bull; {eq.descripcion}
                       <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>{eq.marca} {eq.modelo} &bull; Serie: {eq.numero_serie}</div>
                     </div>
                     <span style={{ fontWeight: 700, color: 'var(--cenam-blue)' }}>{isAdded ? '✓ Agregado' : '+ Agregar'}</span>
