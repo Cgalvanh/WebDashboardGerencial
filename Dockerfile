@@ -41,6 +41,7 @@ COPY --from=frontend-builder /frontend/dist/ /app/frontend/dist/
 COPY ["Lista de sistemas FIVE _Líneas de T_ Proyectos_Convenios 2026-v2.xlsx", "/app/"]
 COPY ["SistemasServicios_PN_SQL 1.xlsx", "/app/"]
 COPY ["Equipos costeo.xlsx", "/app/"]
+COPY ["Equipos costeo_servicio.xlsx", "/app/"]
 
 WORKDIR /app/backend
 

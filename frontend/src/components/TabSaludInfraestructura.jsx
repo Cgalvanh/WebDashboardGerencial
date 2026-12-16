@@ -32,11 +32,19 @@ export default function TabSaludInfraestructura({ apiBase }) {
   // Modal Equipo (Crear / Editar)
   const [editingEquipo, setEditingEquipo] = useState(null); // null | { isNew, ... }
 
-  // Modal Composición & Estatus SM / PN (con buscador eficiente asíncrono de equipos)
-  const [editingComp, setEditingComp] = useState(null); // { tipo: 'SM'|'PN', id, titulo, id_estatus, observaciones, equipos: [{id_equipo, descripcion, es_critico}] }
+  // Modal Composición & Estatus SM / PN (con buscador eficiente asíncrono de equipos y Asistente CIS)
+  const [editingComp, setEditingComp] = useState(null); // { tipo: 'SM'|'PN', id, titulo, id_estatus, observaciones, cis_vinculados, equipos: [...] }
+  const [compModalMode, setCompModalMode] = useState('equipos'); // 'equipos' | 'cis'
   const [modalEqQuery, setModalEqQuery] = useState('');
   const [modalEqResults, setModalEqResults] = useState([]);
   const [modalEqLoading, setModalEqLoading] = useState(false);
+
+  // Asistente CIS -> Equipos (desde Equipos costeo_servicio.xlsx)
+  const [cisSearchQuery, setCisSearchQuery] = useState('');
+  const [cisSearchResults, setCisSearchResults] = useState([]);
+  const [selectedCisList, setSelectedCisList] = useState([]);
+  const [cisSugerencias, setCisSugerencias] = useState({ equipos: [], inconsistencias: [] });
+  const [cisLoading, setCisLoading] = useState(false);
 
   // Modal Condición de Servicio (CIS)
   const [editingCondicion, setEditingCondicion] = useState(null);
@@ -127,6 +135,49 @@ export default function TabSaludInfraestructura({ apiBase }) {
     }, 250);
     return () => clearTimeout(timer);
   }, [apiBase, editingComp, modalEqQuery]);
+
+  // Búsqueda asíncrona de CIS con equipos en costeo
+  useEffect(() => {
+    if (!editingComp || compModalMode !== 'cis') return;
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ page: 1, page_size: 20 });
+        if (cisSearchQuery.trim()) params.set('search', cisSearchQuery.trim());
+        const res = await fetch(`${apiBase}/salud/costeo-servicio/cis?${params.toString()}`);
+        if (res.ok) {
+          const data = await res.json();
+          setCisSearchResults(data.servicios || []);
+        }
+      } catch {}
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [apiBase, editingComp, compModalMode, cisSearchQuery]);
+
+  const consultarEquiposDesdeCis = async (cisArr) => {
+    if (!editingComp || !cisArr.length) {
+      setCisSugerencias({ equipos: [], inconsistencias: [] });
+      return;
+    }
+    setCisLoading(true);
+    try {
+      const res = await fetch(`${apiBase}/salud/costeo-servicio/sugerir-equipos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cis_list: cisArr,
+          target_tipo: editingComp.tipo,
+          target_id: editingComp.id
+        })
+      });
+      if (res.ok) {
+        setCisSugerencias(await res.json());
+      }
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setCisLoading(false);
+    }
+  };
 
   const defaultEstatusId = estatusList[0]?.id_estatus || 1;
 
@@ -601,14 +652,20 @@ export default function TabSaludInfraestructura({ apiBase }) {
                           type="button"
                           onClick={() => {
                             setModalEqQuery('');
+                            setCompModalMode('equipos');
+                            setCisSearchQuery('');
+                            setSelectedCisList([]);
+                            setCisSugerencias({ equipos: [], inconsistencias: [] });
                             setEditingComp({
                               tipo: compTipo,
                               id: idVal,
                               titulo: `${item.clave || ''} ${titulo}`,
                               id_estatus: item.own_estatus?.id_estatus || defaultEstatusId,
                               observaciones: item.observaciones || '',
+                              cis_vinculados: item.cis_vinculados || [],
                               equipos: item.equipos.map(e => ({
                                 id_equipo: e.id_equipo,
+                                no_inventario: e.no_inventario,
                                 descripcion: e.descripcion,
                                 marca: e.marca,
                                 modelo: e.modelo,
@@ -799,12 +856,25 @@ export default function TabSaludInfraestructura({ apiBase }) {
             </div>
 
             <div style={{ marginBottom: '10px' }}>
-              <strong style={{ fontSize: '0.84rem' }}>Equipos que lo conforman ({editingComp.equipos.length})</strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <strong style={{ fontSize: '0.84rem' }}>Equipos que lo conforman ({editingComp.equipos.length})</strong>
+                {editingComp.equipos.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingComp({ ...editingComp, equipos: [] })}
+                    className="est-btn-secondary"
+                    style={{ padding: '3px 9px', fontSize: '0.73rem', color: '#dc2626', borderColor: 'rgba(220,38,38,0.35)' }}
+                    title="Eliminar todos los equipos asignados para reiniciar"
+                  >
+                    Quitar todos
+                  </button>
+                )}
+              </div>
               {editingComp.equipos.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px', maxHeight: '110px', overflowY: 'auto' }}>
                   {editingComp.equipos.map(eq => (
                     <span key={eq.id_equipo} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 8px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 600, background: 'var(--cenam-blue-light)', color: 'var(--cenam-blue)', border: '1px solid var(--cenam-blue-border)' }}>
-                      #{eq.id_equipo} {eq.descripcion}
+                      {eq.no_inventario || `#${eq.id_equipo}`} &bull; {eq.descripcion}
                       <button type="button" onClick={() => setEditingComp({ ...editingComp, equipos: editingComp.equipos.filter(x => x.id_equipo !== eq.id_equipo) })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, display: 'flex' }}>
                         <X size={13} />
                       </button>
@@ -814,52 +884,228 @@ export default function TabSaludInfraestructura({ apiBase }) {
               )}
             </div>
 
-            <div className="est-search-box" style={{ marginBottom: '8px' }}>
-              <Search size={14} />
-              <input
-                type="text"
-                placeholder="Buscar equipo en catálogo (ID, marca, modelo, serie, descripción)..."
-                value={modalEqQuery}
-                onChange={e => setModalEqQuery(e.target.value)}
-              />
+            {/* Selector de modo: Búsqueda directa vs Asistente desde Servicios (CIS) */}
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setCompModalMode('equipos')}
+                className={`est-tab-btn ${compModalMode === 'equipos' ? 'active' : ''}`}
+                style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+              >
+                Buscar equipo individual
+              </button>
+              <button
+                type="button"
+                onClick={() => setCompModalMode('cis')}
+                className={`est-tab-btn ${compModalMode === 'cis' ? 'active' : ''}`}
+                style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+              >
+                Cargar desde Servicios (CIS)
+              </button>
             </div>
 
-            <div style={{ maxHeight: '170px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px', background: 'var(--bg-secondary)', marginBottom: '14px' }}>
-              {modalEqLoading ? (
-                <div style={{ padding: '10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Buscando equipos...</div>
-              ) : modalEqResults.length === 0 ? (
-                <div style={{ padding: '10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Sin resultados.</div>
-              ) : modalEqResults.map(eq => {
-                const isAdded = editingComp.equipos.some(x => x.id_equipo === eq.id_equipo);
-                return (
-                  <div
-                    key={eq.id_equipo}
-                    onClick={() => {
-                      if (isAdded) {
-                        setEditingComp({ ...editingComp, equipos: editingComp.equipos.filter(x => x.id_equipo !== eq.id_equipo) });
-                      } else {
-                        setEditingComp({
-                          ...editingComp,
-                          equipos: [...editingComp.equipos, { id_equipo: eq.id_equipo, descripcion: eq.descripcion, marca: eq.marca, modelo: eq.modelo, es_critico: true }]
-                        });
-                      }
-                    }}
-                    style={{
-                      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                      padding: '7px 10px', cursor: 'pointer', fontSize: '0.78rem',
-                      borderBottom: '1px solid var(--border-color)',
-                      background: isAdded ? 'var(--cenam-blue-light)' : 'transparent'
-                    }}
-                  >
-                    <div>
-                      <strong>{eq.no_inventario || `#${eq.id_equipo}`}</strong> &bull; {eq.descripcion}
-                      <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>{eq.marca} {eq.modelo} &bull; Serie: {eq.numero_serie}</div>
-                    </div>
-                    <span style={{ fontWeight: 700, color: 'var(--cenam-blue)' }}>{isAdded ? '✓ Agregado' : '+ Agregar'}</span>
+            {compModalMode === 'equipos' && (
+              <>
+                <div className="est-search-box" style={{ marginBottom: '8px' }}>
+                  <Search size={14} />
+                  <input
+                    type="text"
+                    placeholder="Buscar equipo en catálogo (No. Inv, ID, marca, modelo, serie, descripción)..."
+                    value={modalEqQuery}
+                    onChange={e => setModalEqQuery(e.target.value)}
+                  />
+                </div>
+
+                <div style={{ maxHeight: '170px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px', background: 'var(--bg-secondary)', marginBottom: '14px' }}>
+                  {modalEqLoading ? (
+                    <div style={{ padding: '10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Buscando equipos...</div>
+                  ) : modalEqResults.length === 0 ? (
+                    <div style={{ padding: '10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Sin resultados.</div>
+                  ) : modalEqResults.map(eq => {
+                    const isAdded = editingComp.equipos.some(x => x.id_equipo === eq.id_equipo);
+                    return (
+                      <div
+                        key={eq.id_equipo}
+                        onClick={() => {
+                          if (isAdded) {
+                            setEditingComp({ ...editingComp, equipos: editingComp.equipos.filter(x => x.id_equipo !== eq.id_equipo) });
+                          } else {
+                            setEditingComp({
+                              ...editingComp,
+                              equipos: [...editingComp.equipos, { id_equipo: eq.id_equipo, no_inventario: eq.no_inventario, descripcion: eq.descripcion, marca: eq.marca, modelo: eq.modelo, es_critico: true }]
+                            });
+                          }
+                        }}
+                        style={{
+                          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                          padding: '7px 10px', cursor: 'pointer', fontSize: '0.78rem',
+                          borderBottom: '1px solid var(--border-color)',
+                          background: isAdded ? 'var(--cenam-blue-light)' : 'transparent'
+                        }}
+                      >
+                        <div>
+                          <strong>{eq.no_inventario || `#${eq.id_equipo}`}</strong> &bull; {eq.descripcion}
+                          <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>{eq.marca} {eq.modelo} &bull; Serie: {eq.numero_serie}</div>
+                        </div>
+                        <span style={{ fontWeight: 700, color: 'var(--cenam-blue)' }}>{isAdded ? '✓ Agregado' : '+ Agregar'}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            {compModalMode === 'cis' && (
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '12px', marginBottom: '14px', background: 'var(--bg-tertiary)' }}>
+                {(editingComp.cis_vinculados || []).length > 0 && (
+                  <div style={{ marginBottom: '10px' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCisList(editingComp.cis_vinculados);
+                        consultarEquiposDesdeCis(editingComp.cis_vinculados);
+                      }}
+                      className="est-btn-secondary"
+                      style={{ fontSize: '0.76rem' }}
+                    >
+                      Usar los {editingComp.cis_vinculados.length} servicios vinculados a este {editingComp.tipo}
+                    </button>
                   </div>
-                );
-              })}
-            </div>
+                )}
+
+                <div className="est-search-box" style={{ marginBottom: '8px' }}>
+                  <Search size={14} />
+                  <input
+                    type="text"
+                    placeholder="Buscar servicio CIS en costeo (ej. 410-E009 o calibración)..."
+                    value={cisSearchQuery}
+                    onChange={e => setCisSearchQuery(e.target.value)}
+                  />
+                </div>
+
+                {selectedCisList.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginBottom: '8px' }}>
+                    {selectedCisList.map(c => (
+                      <span key={c} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 7px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 600, background: 'var(--cenam-blue-light)', color: 'var(--cenam-blue)', border: '1px solid var(--cenam-blue-border)' }}>
+                        {c}
+                        <button type="button" onClick={() => setSelectedCisList(prev => prev.filter(x => x !== c))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, display: 'flex' }}>
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ maxHeight: '115px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'var(--bg-secondary)', marginBottom: '8px' }}>
+                  {cisSearchResults.map(srv => {
+                    const checked = selectedCisList.includes(srv.cis);
+                    return (
+                      <div
+                        key={srv.cis}
+                        onClick={() => {
+                          setSelectedCisList(prev => checked ? prev.filter(x => x !== srv.cis) : [...prev, srv.cis]);
+                        }}
+                        style={{
+                          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                          padding: '5px 9px', cursor: 'pointer', fontSize: '0.75rem',
+                          borderBottom: '1px solid var(--border-color)',
+                          background: checked ? 'var(--cenam-blue-light)' : 'transparent'
+                        }}
+                      >
+                        <div>
+                          <strong>{srv.cis}</strong> &bull; {srv.descripcion}
+                        </div>
+                        <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', marginLeft: '8px' }}>
+                          {srv.num_equipos} eq.
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '10px', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    disabled={selectedCisList.length === 0 || cisLoading}
+                    onClick={() => consultarEquiposDesdeCis(selectedCisList)}
+                    className="est-btn-primary"
+                    style={{ padding: '6px 12px', fontSize: '0.77rem' }}
+                  >
+                    {cisLoading ? 'Consultando...' : `Consultar equipos (${selectedCisList.length} CIS)`}
+                  </button>
+                  {cisSugerencias.equipos.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const existingIds = new Set(editingComp.equipos.map(e => e.id_equipo));
+                        const nuevos = cisSugerencias.equipos
+                          .filter(e => !existingIds.has(e.id_equipo))
+                          .map(e => ({
+                            id_equipo: e.id_equipo,
+                            no_inventario: e.no_inventario,
+                            descripcion: e.descripcion,
+                            marca: e.marca,
+                            modelo: e.modelo,
+                            es_critico: true
+                          }));
+                        setEditingComp({ ...editingComp, equipos: [...editingComp.equipos, ...nuevos] });
+                      }}
+                      className="est-btn-secondary"
+                      style={{ padding: '6px 12px', fontSize: '0.77rem' }}
+                    >
+                      + Agregar todos ({cisSugerencias.equipos.length})
+                    </button>
+                  )}
+                </div>
+
+                {cisSugerencias.inconsistencias.length > 0 && (
+                  <div style={{ padding: '8px 10px', borderRadius: '6px', background: 'rgba(245,158,11,0.14)', border: '1px solid rgba(245,158,11,0.4)', color: '#b45309', fontSize: '0.74rem', marginBottom: '8px' }}>
+                    <strong>Advertencias detectadas (puedes continuar si así lo decides):</strong>
+                    <ul style={{ margin: '4px 0 0 16px' }}>
+                      {cisSugerencias.inconsistencias.slice(0, 6).map((w, idx) => <li key={idx}>{w}</li>)}
+                      {cisSugerencias.inconsistencias.length > 6 && <li>...y {cisSugerencias.inconsistencias.length - 6} más.</li>}
+                    </ul>
+                  </div>
+                )}
+
+                {cisSugerencias.equipos.length > 0 && (
+                  <div style={{ maxHeight: '140px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'var(--bg-secondary)' }}>
+                    {cisSugerencias.equipos.map(eq => {
+                      const isAdded = editingComp.equipos.some(x => x.id_equipo === eq.id_equipo);
+                      return (
+                        <div
+                          key={eq.id_equipo}
+                          onClick={() => {
+                            if (isAdded) {
+                              setEditingComp({ ...editingComp, equipos: editingComp.equipos.filter(x => x.id_equipo !== eq.id_equipo) });
+                            } else {
+                              setEditingComp({
+                                ...editingComp,
+                                equipos: [...editingComp.equipos, { id_equipo: eq.id_equipo, no_inventario: eq.no_inventario, descripcion: eq.descripcion, marca: eq.marca, modelo: eq.modelo, es_critico: true }]
+                              });
+                            }
+                          }}
+                          style={{
+                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                            padding: '6px 10px', cursor: 'pointer', fontSize: '0.76rem',
+                            borderBottom: '1px solid var(--border-color)',
+                            background: isAdded ? 'var(--cenam-blue-light)' : 'transparent'
+                          }}
+                        >
+                          <div>
+                            <strong>{eq.no_inventario || `#${eq.id_equipo}`}</strong> &bull; {eq.descripcion}
+                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                              {eq.marca} {eq.modelo} &bull; En {eq.frecuencia}/{eq.total_cis} CIS &bull; {eq.estatus_nombre}
+                            </div>
+                          </div>
+                          <span style={{ fontWeight: 700, color: 'var(--cenam-blue)' }}>{isAdded ? '✓ Agregado' : '+ Agregar'}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button type="button" onClick={() => setEditingComp(null)} className="est-btn-secondary">Cancelar</button>

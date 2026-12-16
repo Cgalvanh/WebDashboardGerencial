@@ -454,3 +454,18 @@ BEGIN
     CREATE INDEX IX_Estrategia_ServCond_CIS ON [Estrategia].[trServicioImpactoCondicion]([CIS]);
 END
 GO
+
+IF OBJECT_ID('[Estrategia].[trServicioEquipoCosteo]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Estrategia].[trServicioEquipoCosteo] (
+        [IdRelacion] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [CIS] NVARCHAR(100) NOT NULL,
+        [DescripcionServicio] NVARCHAR(500) NULL,
+        [IdEquipo] INT NOT NULL,
+        [FechaRegistro] DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+        CONSTRAINT FK_Estrategia_SEC_Equipo FOREIGN KEY ([IdEquipo]) REFERENCES [Estrategia].[tcEquipos]([IdEquipo]) ON DELETE CASCADE,
+        CONSTRAINT UQ_Estrategia_SEC_Unico UNIQUE ([CIS], [IdEquipo])
+    );
+    CREATE INDEX IX_Estrategia_SEC_CIS ON [Estrategia].[trServicioEquipoCosteo]([CIS]);
+END
+GO

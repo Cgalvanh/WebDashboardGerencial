@@ -13,6 +13,9 @@ import openpyxl
 DEFAULT_EQUIPOS_EXCEL = os.path.abspath(
     os.path.join(os.path.dirname(__file__), '..', 'Equipos costeo.xlsx')
 )
+DEFAULT_COSTEO_SERVICIO_EXCEL = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), '..', 'Equipos costeo_servicio.xlsx')
+)
 
 
 def parse_equipos_costeo_excel(file_source=DEFAULT_EQUIPOS_EXCEL):
@@ -58,6 +61,54 @@ def parse_equipos_costeo_excel(file_source=DEFAULT_EQUIPOS_EXCEL):
             'modelo': str(ws.cell(r, mod_col).value or '').strip(),
         })
     return items
+
+
+def parse_equipos_costeo_servicio_excel(file_source=DEFAULT_COSTEO_SERVICIO_EXCEL):
+    """
+    Lee 'Equipos costeo_servicio.xlsx' (CIS, Descripcion, No_Inventario, Descripcion2, NoSerie, Marca, Modelo).
+    Deduplica pares (CIS, No_Inventario) y conserva metadatos de equipo por si falta alguno en tcEquipos.
+    """
+    wb = openpyxl.load_workbook(file_source, data_only=True)
+    ws = wb.active
+    seen_pairs = set()
+    relaciones = []
+    equipos_meta = {}
+    duplicados = 0
+
+    for r in range(2, ws.max_row + 1):
+        cis = str(ws.cell(r, 1).value or '').strip()
+        desc_serv = str(ws.cell(r, 2).value or '').strip()
+        no_inv = str(ws.cell(r, 3).value or '').strip()
+        desc_eq = str(ws.cell(r, 4).value or '').strip()
+        serie = str(ws.cell(r, 5).value or '').strip()
+        marca = str(ws.cell(r, 6).value or '').strip()
+        modelo = str(ws.cell(r, 7).value or '').strip()
+        if not cis or not no_inv:
+            continue
+        pair = (cis, no_inv)
+        if pair in seen_pairs:
+            duplicados += 1
+            continue
+        seen_pairs.add(pair)
+        relaciones.append({
+            'cis': cis,
+            'descripcion_servicio': desc_serv,
+            'no_inventario': no_inv
+        })
+        if no_inv not in equipos_meta:
+            equipos_meta[no_inv] = {
+                'no_inventario': no_inv,
+                'descripcion': desc_eq or no_inv,
+                'numero_serie': serie,
+                'marca': marca,
+                'modelo': modelo
+            }
+
+    return {
+        'relaciones': relaciones,
+        'equipos_meta': equipos_meta,
+        'duplicados_omitidos': duplicados
+    }
 
 
 def create_salud_blueprint(dm, sql_conn):
@@ -118,6 +169,68 @@ def create_salud_blueprint(dm, sql_conn):
         if int(cursor.fetchone()[0]) == 0 and os.path.exists(DEFAULT_EQUIPOS_EXCEL):
             items = parse_equipos_costeo_excel(DEFAULT_EQUIPOS_EXCEL)
             _sync_equipos_to_sql(conn, est_schema, items)
+
+    def _sync_costeo_servicio_to_sql(conn, est_schema, parsed):
+        """
+        Sincroniza trServicioEquipoCosteo desde Equipos costeo_servicio.xlsx.
+        Da de alta automáticamente cualquier equipo faltante en tcEquipos (ej. CN-OYPY4N 64180-26B-11PS).
+        """
+        _ensure_equipos_seeded(conn, est_schema)
+        cursor = conn.cursor()
+        cursor.execute(f"SELECT ISNULL(NoInventario, ''), IdEquipo FROM [{est_schema}].[tcEquipos] WHERE NoInventario IS NOT NULL")
+        inv_to_id = {str(r[0]): int(r[1]) for r in cursor.fetchall()}
+
+        # Dar de alta equipos faltantes en tcEquipos
+        missing_invs = [inv for inv in parsed['equipos_meta'] if inv not in inv_to_id]
+        altas_auto = 0
+        if missing_invs:
+            cursor.execute(f"SELECT TOP 1 IdEstatus FROM [{est_schema}].[tcEstatusOperativo] WHERE EsProblema = 0 ORDER BY Orden")
+            row_ok = cursor.fetchone()
+            default_estatus_id = int(row_ok[0]) if row_ok else 1
+            cursor.execute(f"SELECT ISNULL(MAX(IdEquipo), 0) FROM [{est_schema}].[tcEquipos]")
+            next_id = int(cursor.fetchone()[0]) + 1
+            for inv in missing_invs:
+                meta = parsed['equipos_meta'][inv]
+                cursor.execute(f"""
+                    INSERT INTO [{est_schema}].[tcEquipos]
+                    (IdEquipo, NoInventario, Descripcion, Marca, Modelo, NumeroSerie, IdEstatus, Activo, Usuario, Observaciones)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'costeo_servicio_auto', 'Alta automática desde Equipos costeo_servicio.xlsx')
+                """, (next_id, inv[:80], meta['descripcion'][:500], meta['marca'][:150], meta['modelo'][:150], meta['numero_serie'][:150], default_estatus_id))
+                inv_to_id[inv] = next_id
+                next_id += 1
+                altas_auto += 1
+
+        cursor.execute(f"DELETE FROM [{est_schema}].[trServicioEquipoCosteo]")
+        rows_to_insert = []
+        for rel in parsed['relaciones']:
+            eid = inv_to_id.get(rel['no_inventario'])
+            if eid:
+                rows_to_insert.append((rel['cis'][:100], rel['descripcion_servicio'][:500], eid))
+
+        try:
+            cursor.fast_executemany = True
+        except Exception:
+            pass
+        batch_size = 1000
+        for i in range(0, len(rows_to_insert), batch_size):
+            cursor.executemany(f"""
+                INSERT INTO [{est_schema}].[trServicioEquipoCosteo] (CIS, DescripcionServicio, IdEquipo)
+                VALUES (?, ?, ?)
+            """, rows_to_insert[i:i + batch_size])
+
+        conn.commit()
+        return {
+            'relaciones_cargadas': len(rows_to_insert),
+            'duplicados_omitidos': parsed['duplicados_omitidos'],
+            'equipos_alta_automatica': altas_auto
+        }
+
+    def _ensure_costeo_servicio_seeded(conn, est_schema):
+        cursor = conn.cursor()
+        cursor.execute(f"SELECT COUNT(*) FROM [{est_schema}].[trServicioEquipoCosteo]")
+        if int(cursor.fetchone()[0]) == 0 and os.path.exists(DEFAULT_COSTEO_SERVICIO_EXCEL):
+            parsed = parse_equipos_costeo_servicio_excel(DEFAULT_COSTEO_SERVICIO_EXCEL)
+            _sync_costeo_servicio_to_sql(conn, est_schema, parsed)
 
     def _get_estatus_map(cursor, est_schema):
         cursor.execute(f"""
@@ -603,6 +716,15 @@ def create_salud_blueprint(dm, sql_conn):
             conn = get_conn()
             _, _, sm_effective, _, _ = _compute_impact_context(conn, est_schema)
             conn.close()
+
+            sm_to_cis = collections.defaultdict(list)
+            for cis, s_list in (dm.service_to_systems or {}).items():
+                for s_ref in s_list:
+                    try:
+                        sm_to_cis[int(s_ref.get('id'))].append(cis)
+                    except Exception:
+                        pass
+
             sistemas = [
                 {
                     'id_sm': sid,
@@ -613,7 +735,8 @@ def create_salud_blueprint(dm, sql_conn):
                     'effective_estatus': info['effective_estatus'],
                     'observaciones': info['observaciones'],
                     'equipos': info['equipos'],
-                    'equipos_con_problema': info['equipos_con_problema']
+                    'equipos_con_problema': info['equipos_con_problema'],
+                    'cis_vinculados': sorted(sm_to_cis.get(sid, []))
                 }
                 for sid, info in sorted(sm_effective.items(), key=lambda x: x[1]['meta'].get('descripcion', ''))
             ]
@@ -662,6 +785,15 @@ def create_salud_blueprint(dm, sql_conn):
             conn = get_conn()
             _, _, _, pn_effective, _ = _compute_impact_context(conn, est_schema)
             conn.close()
+
+            pn_by_clave = {p['clave']: int(p['id']) for p in dm.patrones_maestros if p.get('clave')}
+            pn_to_cis = collections.defaultdict(list)
+            for cis, p_list in (dm.service_to_direct_pn or {}).items():
+                for p_ref in p_list:
+                    pid = p_ref.get('id') or pn_by_clave.get(p_ref.get('codigo'))
+                    if pid is not None:
+                        pn_to_cis[int(pid)].append(cis)
+
             patrones = [
                 {
                     'id_patron': pid,
@@ -672,7 +804,8 @@ def create_salud_blueprint(dm, sql_conn):
                     'effective_estatus': info['effective_estatus'],
                     'observaciones': info['observaciones'],
                     'equipos': info['equipos'],
-                    'equipos_con_problema': info['equipos_con_problema']
+                    'equipos_con_problema': info['equipos_con_problema'],
+                    'cis_vinculados': sorted(pn_to_cis.get(pid, []))
                 }
                 for pid, info in sorted(pn_effective.items(), key=lambda x: x[1]['meta'].get('clave', ''))
             ]
@@ -900,5 +1033,165 @@ def create_salud_blueprint(dm, sql_conn):
             })
         except Exception as e:
             return jsonify({'error': str(e)}), 500
+
+    # --------------------------------------------------------------------------
+    # ASISTENTE DE COMPOSICIÓN DESDE EQUIPOS COSTEO_SERVICIO (CIS -> EQUIPOS)
+    # --------------------------------------------------------------------------
+    @bp.route('/costeo-servicio/cis', methods=['GET'])
+    def get_costeo_servicio_cis():
+        """Lista paginada/buscable de servicios CIS que tienen equipos en costeo."""
+        try:
+            est_schema = get_est_schema()
+            search = (request.args.get('search') or '').strip()
+            page = max(1, request.args.get('page', default=1, type=int))
+            page_size = min(100, max(5, request.args.get('page_size', default=30, type=int)))
+            offset = (page - 1) * page_size
+
+            conn = get_conn()
+            _ensure_costeo_servicio_seeded(conn, est_schema)
+            cursor = conn.cursor()
+
+            where_sql = "1=1"
+            params = []
+            if search:
+                like = f"%{search}%"
+                where_sql = "(CIS LIKE ? OR ISNULL(DescripcionServicio, '') LIKE ?)"
+                params = [like, like]
+
+            cursor.execute(f"""
+                SELECT COUNT(DISTINCT CIS)
+                FROM [{est_schema}].[trServicioEquipoCosteo]
+                WHERE {where_sql}
+            """, params)
+            total = int(cursor.fetchone()[0])
+
+            cursor.execute(f"""
+                SELECT CIS, MAX(ISNULL(DescripcionServicio, '')) AS Descripcion, COUNT(*) AS NumEquipos
+                FROM [{est_schema}].[trServicioEquipoCosteo]
+                WHERE {where_sql}
+                GROUP BY CIS
+                ORDER BY CIS
+                OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+            """, params + [offset, page_size])
+
+            items = [
+                {'cis': r[0], 'descripcion': r[1], 'num_equipos': int(r[2])}
+                for r in cursor.fetchall()
+            ]
+            conn.close()
+            return jsonify({'total': total, 'page': page, 'page_size': page_size, 'servicios': items})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
+    @bp.route('/costeo-servicio/sugerir-equipos', methods=['POST'])
+    def sugerir_equipos_desde_cis():
+        """
+        Dado un conjunto de CIS y un SM/PN destino, devuelve la unión sin duplicados
+        de equipos ordenados por frecuencia e incluye advertencias no bloqueantes
+        sobre posibles inconsistencias.
+        """
+        try:
+            est_schema = get_est_schema()
+            data = request.get_json(silent=True) or {}
+            cis_list = [str(c).strip() for c in (data.get('cis_list') or []) if str(c).strip()]
+            target_tipo = (data.get('target_tipo') or '').upper()  # 'SM' | 'PN'
+            target_id = data.get('target_id')
+
+            if not cis_list:
+                return jsonify({'equipos': [], 'inconsistencias': []})
+
+            conn = get_conn()
+            _ensure_costeo_servicio_seeded(conn, est_schema)
+            cursor = conn.cursor()
+
+            placeholders = ",".join("?" * len(cis_list))
+            cursor.execute(f"""
+                SELECT e.IdEquipo, ISNULL(e.NoInventario, ''), e.Descripcion,
+                       ISNULL(e.Marca, ''), ISNULL(e.Modelo, ''), ISNULL(e.NumeroSerie, ''),
+                       st.Codigo, st.Nombre, st.ColorHex, st.EsProblema,
+                       COUNT(DISTINCT sec.CIS) AS Frecuencia
+                FROM [{est_schema}].[trServicioEquipoCosteo] sec
+                INNER JOIN [{est_schema}].[tcEquipos] e ON sec.IdEquipo = e.IdEquipo
+                INNER JOIN [{est_schema}].[tcEstatusOperativo] st ON e.IdEstatus = st.IdEstatus
+                WHERE sec.CIS IN ({placeholders}) AND e.Activo = 1
+                GROUP BY e.IdEquipo, e.NoInventario, e.Descripcion, e.Marca, e.Modelo, e.NumeroSerie,
+                         st.Codigo, st.Nombre, st.ColorHex, st.EsProblema
+                ORDER BY Frecuencia DESC, e.Descripcion
+            """, cis_list)
+
+            equipos = []
+            inconsistencias = []
+            for r in cursor.fetchall():
+                eq = {
+                    'id_equipo': int(r[0]),
+                    'no_inventario': r[1],
+                    'descripcion': r[2],
+                    'marca': r[3],
+                    'modelo': r[4],
+                    'numero_serie': r[5],
+                    'estatus_codigo': r[6],
+                    'estatus_nombre': r[7],
+                    'estatus_color': r[8],
+                    'es_problema': bool(r[9]),
+                    'frecuencia': int(r[10]),
+                    'total_cis': len(cis_list)
+                }
+                equipos.append(eq)
+                if eq['es_problema']:
+                    inconsistencias.append(
+                        f"El equipo {eq['no_inventario'] or eq['id_equipo']} ({eq['descripcion'][:45]}) está actualmente en estatus '{eq['estatus_nombre']}'."
+                    )
+
+            # Detectar si algún CIS seleccionado no pertenece al SM/PN destino o no está en el catálogo
+            cis_con_costeo = set()
+            cursor.execute(f"SELECT DISTINCT CIS FROM [{est_schema}].[trServicioEquipoCosteo] WHERE CIS IN ({placeholders})", cis_list)
+            for row in cursor.fetchall():
+                cis_con_costeo.add(row[0])
+
+            for c in cis_list:
+                if c not in cis_con_costeo:
+                    inconsistencias.append(f"El servicio {c} no tiene equipos registrados en 'Equipos costeo_servicio.xlsx'.")
+                elif target_tipo == 'SM' and target_id is not None:
+                    s_refs = (dm.service_to_systems or {}).get(c, [])
+                    if s_refs and not any(str(sr.get('id')) == str(target_id) for sr in s_refs):
+                        inconsistencias.append(
+                            f"El servicio {c} está asociado a otro SM en el catálogo (no al SM #{target_id}); puedes usarlo igualmente si así lo decides."
+                        )
+                    elif not s_refs:
+                        inconsistencias.append(
+                            f"El servicio {c} no tiene un SM vinculado en el catálogo actual (puedes incluir sus equipos libremente)."
+                        )
+                elif target_tipo == 'PN' and target_id is not None:
+                    p_refs = (dm.service_to_direct_pn or {}).get(c, [])
+                    if p_refs and not any(str(pr.get('id')) == str(target_id) for pr in p_refs):
+                        inconsistencias.append(
+                            f"El servicio {c} está asociado a otro PN en el catálogo (no al PN #{target_id}); puedes usarlo igualmente si así lo decides."
+                        )
+
+            conn.close()
+            return jsonify({
+                'equipos': equipos,
+                'inconsistencias': inconsistencias
+            })
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
+    @bp.route('/costeo-servicio/importar-excel', methods=['POST'])
+    def importar_costeo_servicio_excel():
+        try:
+            est_schema = get_est_schema()
+            if 'file' in request.files and request.files['file'].filename:
+                parsed = parse_equipos_costeo_servicio_excel(io.BytesIO(request.files['file'].read()))
+            elif os.path.exists(DEFAULT_COSTEO_SERVICIO_EXCEL):
+                parsed = parse_equipos_costeo_servicio_excel(DEFAULT_COSTEO_SERVICIO_EXCEL)
+            else:
+                return jsonify({'success': False, 'error': 'Archivo Equipos costeo_servicio.xlsx no encontrado'}), 404
+
+            conn = get_conn()
+            stats = _sync_costeo_servicio_to_sql(conn, est_schema, parsed)
+            conn.close()
+            return jsonify({'success': True, 'stats': stats})
+        except Exception as e:
+            return jsonify({'success': False, 'error': str(e)}), 500
 
     return bp

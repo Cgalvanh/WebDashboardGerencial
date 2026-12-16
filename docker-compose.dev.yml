@@ -60,6 +60,7 @@ services:
       - "./Lista de sistemas FIVE _Líneas de T_ Proyectos_Convenios 2026-v2.xlsx:/app/Lista de sistemas FIVE _Líneas de T_ Proyectos_Convenios 2026-v2.xlsx:ro"
       - "./SistemasServicios_PN_SQL 1.xlsx:/app/SistemasServicios_PN_SQL 1.xlsx:ro"
       - "./Equipos costeo.xlsx:/app/Equipos costeo.xlsx:ro"
+      - "./Equipos costeo_servicio.xlsx:/app/Equipos costeo_servicio.xlsx:ro"
     environment:
       - PORT=5000
       - PYTHONUNBUFFERED=1
