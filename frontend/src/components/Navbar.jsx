@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sun, Moon, Layers, RefreshCw, CheckCircle, ChevronRight, CalendarCheck, Clapperboard, LogOut } from 'lucide-react';
+import { Sun, Moon, Layers, RefreshCw, CheckCircle, ChevronRight, CalendarCheck, Clapperboard, LogOut, KeyRound } from 'lucide-react';
 
 export default function Navbar({ 
   theme, 
@@ -9,7 +9,9 @@ export default function Navbar({
   lastUpdated,
   onOpenTour,
   onLogout,
-  sqlStatus
+  sqlStatus,
+  currentUser,
+  onOpenChangePassword
 }) {
   // Formatear hora de última sincronización asegurando indicación UTC-6
   const formatTimeUtc6 = (dtStr) => {
@@ -108,6 +110,26 @@ export default function Navbar({
         >
           {theme === 'dark' ? <Sun size={17} color="#f59e0b" /> : <Moon size={17} color="#1e40af" />}
         </button>
+
+        {currentUser && (
+          <span style={{
+            fontSize: '0.76rem', fontWeight: 600, padding: '5px 10px', borderRadius: '8px',
+            background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)'
+          }}>
+            {currentUser.username} &bull; {currentUser.rol}{currentUser.division ? ` (${currentUser.division})` : ''}
+          </span>
+        )}
+
+        {onOpenChangePassword && (
+          <button
+            onClick={onOpenChangePassword}
+            className="btn-outline-secondary"
+            style={{ width: '36px', height: '36px', padding: 0, justifyContent: 'center' }}
+            title="Cambiar mi contraseña"
+          >
+            <KeyRound size={16} />
+          </button>
+        )}
 
         {onLogout && (
           <button

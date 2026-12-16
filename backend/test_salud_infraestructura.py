@@ -39,12 +39,19 @@ class TestSaludInfraestructura(unittest.TestCase):
         mock_connect.return_value = mock_conn
 
         headers = self._login_headers()
-        bad = self.client.post('/api/salud/estatus', json={'codigo': ''}, headers=headers)
+        bad_pwd = self.client.post(
+            '/api/salud/estatus',
+            json={'codigo': 'CALIBRACION', 'nombre': 'En calibración', 'estatus_password': 'WRONG'},
+            headers=headers
+        )
+        self.assertEqual(bad_pwd.status_code, 403)
+
+        bad = self.client.post('/api/salud/estatus', json={'codigo': '', 'estatus_password': 'ESTATUS2026!'}, headers=headers)
         self.assertEqual(bad.status_code, 400)
 
         ok = self.client.post(
             '/api/salud/estatus',
-            json={'codigo': 'CALIBRACION', 'nombre': 'En calibración externa', 'color_hex': '#0284c7', 'es_problema': True},
+            json={'codigo': 'CALIBRACION', 'nombre': 'En calibración externa', 'color_hex': '#0284c7', 'es_problema': True, 'estatus_password': 'ESTATUS2026!'},
             headers=headers
         )
         self.assertEqual(ok.status_code, 200)
@@ -198,6 +205,51 @@ class TestSaludInfraestructura(unittest.TestCase):
         data = res.get_json()
         self.assertEqual(len(data['equipos']), 1)
         self.assertGreaterEqual(len(data['inconsistencias']), 2)
+
+    def test_10_jerarquia_permisos_area_700_y_3_digitos(self):
+        from auth import user_can_edit_division
+        u_admin = {'rol': 'ADMIN', 'division': ''}
+        u_700 = {'rol': 'AREA', 'division': '700'}
+        u_730 = {'rol': 'AREA', 'division': '730'}
+        u_cons = {'rol': 'CONSULTA', 'division': '700'}
+
+        self.assertTrue(user_can_edit_division(u_admin, '410'))
+        self.assertTrue(user_can_edit_division(u_700, '710'))
+        self.assertTrue(user_can_edit_division(u_700, '730'))
+        self.assertTrue(user_can_edit_division(u_700, '740'))
+        self.assertFalse(user_can_edit_division(u_700, '410'))
+        self.assertFalse(user_can_edit_division(u_700, '610'))
+        self.assertTrue(user_can_edit_division(u_730, '730'))
+        self.assertFalse(user_can_edit_division(u_730, '740'))
+        self.assertFalse(user_can_edit_division(u_cons, '730'))
+
+    @patch('infraestructura_salud_routes.pyodbc.connect')
+    def test_11_equipo_uso_otras_areas_advertencia(self, mock_connect):
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_cursor.fetchall.side_effect = [
+            [(1001, 13)],  # trSistemaEquipo
+            []             # trPatronEquipo
+        ]
+        mock_conn.cursor.return_value = mock_cursor
+        mock_connect.return_value = mock_conn
+
+        from app import dm
+        orig_sm = dm.sistemas_maestros
+        dm.sistemas_maestros = [{'id': 13, 'clave': 'SM-13', 'descripcion': 'Sistema Capacitancia', 'direccion': '410'}]
+        try:
+            headers = self._login_headers()
+            res = self.client.post(
+                '/api/salud/equipos/uso-areas',
+                json={'equipos_ids': [1001], 'target_division': '730', 'target_tipo': 'SM', 'target_id': 99},
+                headers=headers
+            )
+            self.assertEqual(res.status_code, 200)
+            advs = res.get_json()['advertencias']
+            self.assertEqual(len(advs), 1)
+            self.assertEqual(advs[0]['otra_area'], '410')
+        finally:
+            dm.sistemas_maestros = orig_sm
 
 
 if __name__ == '__main__':

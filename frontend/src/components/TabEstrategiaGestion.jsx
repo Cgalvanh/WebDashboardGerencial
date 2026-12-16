@@ -153,7 +153,8 @@ function SearchableMultiSelector({
   );
 }
 
-export default function TabEstrategiaGestion({ apiBase }) {
+export default function TabEstrategiaGestion({ apiBase, currentUser }) {
+  const isAdmin = currentUser?.rol === 'ADMIN';
   const [subTab, setSubTab] = useState('resumen'); // resumen | proyectos | cartera | equipos | convenios
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -524,19 +525,28 @@ export default function TabEstrategiaGestion({ apiBase }) {
         </div>
 
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={handleSyncDefaultExcel}
-            className="est-btn-secondary"
-            disabled={loading}
-          >
-            Sincronizar Excel base
-          </button>
-          <label className="est-btn-secondary">
-            <Upload size={15} />
-            Importar Excel
-            <input type="file" accept=".xlsx" onChange={handleUploadExcel} style={{ display: 'none' }} />
-          </label>
+          {!isAdmin && (
+            <span style={{ fontSize: '0.75rem', padding: '4px 10px', borderRadius: '999px', background: 'var(--bg-tertiary)', color: 'var(--text-muted)', border: '1px solid var(--border-color)' }}>
+              Solo lectura (edición exclusiva ADMIN)
+            </span>
+          )}
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={handleSyncDefaultExcel}
+                className="est-btn-secondary"
+                disabled={loading}
+              >
+                Sincronizar Excel base
+              </button>
+              <label className="est-btn-secondary">
+                <Upload size={15} />
+                Importar Excel
+                <input type="file" accept=".xlsx" onChange={handleUploadExcel} style={{ display: 'none' }} />
+              </label>
+            </>
+          )}
           <a
             href={`${apiBase}/estrategia/exportar-excel`}
             className="est-btn-secondary"
@@ -810,9 +820,11 @@ export default function TabEstrategiaGestion({ apiBase }) {
                       ))}
                     </td>
                     <td style={{ padding: '8px', textAlign: 'right' }}>
-                      <button type="button" onClick={() => openProyectoEditor(p)} className="est-btn-secondary">
-                        Editar Relaciones
-                      </button>
+                      {isAdmin && (
+                        <button type="button" onClick={() => openProyectoEditor(p)} className="est-btn-secondary">
+                          Editar Relaciones
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -916,9 +928,11 @@ export default function TabEstrategiaGestion({ apiBase }) {
                               : <span style={{ opacity: 0.5 }}>Heredado / N/A</span>}
                         </td>
                         <td style={{ padding: '8px', textAlign: 'right' }}>
-                          <button type="button" onClick={() => openCarteraEditor(eq)} className="est-btn-secondary">
-                            Clasificar
-                          </button>
+                          {isAdmin && (
+                            <button type="button" onClick={() => openCarteraEditor(eq)} className="est-btn-secondary">
+                              Clasificar
+                            </button>
+                          )}
                         </td>
                       </tr>
                       {isExpanded && comps.length > 0 && (
@@ -1001,9 +1015,11 @@ export default function TabEstrategiaGestion({ apiBase }) {
                         </span>
                       </td>
                       <td style={{ padding: '8px', textAlign: 'right' }}>
-                        <button type="button" onClick={() => openCarteraEditor(item.carteraObj)} className="est-btn-secondary">
-                          Clasificar Sistema
-                        </button>
+                        {isAdmin && (
+                          <button type="button" onClick={() => openCarteraEditor(item.carteraObj)} className="est-btn-secondary">
+                            Clasificar Sistema
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1087,9 +1103,11 @@ export default function TabEstrategiaGestion({ apiBase }) {
                       ))}
                     </td>
                     <td style={{ padding: '8px', textAlign: 'right' }}>
-                      <button type="button" onClick={() => openConvenioEditor(c)} className="est-btn-secondary">
-                        Ligar Proyectos
-                      </button>
+                      {isAdmin && (
+                        <button type="button" onClick={() => openConvenioEditor(c)} className="est-btn-secondary">
+                          Ligar Proyectos
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

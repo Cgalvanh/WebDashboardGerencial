@@ -469,3 +469,45 @@ BEGIN
     CREATE INDEX IX_Estrategia_SEC_CIS ON [Estrategia].[trServicioEquipoCosteo]([CIS]);
 END
 GO
+
+-- ==============================================================================
+-- 5. SEGURIDAD MULTIUSUARIO, ROLES POR ÁREA Y BITÁCORA DE CAMBIOS
+-- ==============================================================================
+
+IF OBJECT_ID('[Estrategia].[tcUsuarios]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Estrategia].[tcUsuarios] (
+        [IdUsuario] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [Username] NVARCHAR(80) NOT NULL,
+        [NombreCompleto] NVARCHAR(200) NOT NULL,
+        [PasswordHash] NVARCHAR(255) NOT NULL,
+        [Rol] NVARCHAR(20) NOT NULL DEFAULT 'AREA',
+        [DivisionCodigo] NVARCHAR(20) NULL,
+        [Activo] BIT NOT NULL DEFAULT 1,
+        [DebeCambiarPassword] BIT NOT NULL DEFAULT 0,
+        [FechaRegistro] DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+        CONSTRAINT UQ_Estrategia_Usuarios_Username UNIQUE ([Username]),
+        CONSTRAINT CK_Estrategia_Usuarios_Rol CHECK ([Rol] IN ('ADMIN', 'AREA', 'CONSULTA'))
+    );
+END
+GO
+
+IF OBJECT_ID('[Estrategia].[thBitacoraCambios]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Estrategia].[thBitacoraCambios] (
+        [IdBitacora] BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [FechaHora] DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+        [IdUsuario] INT NULL,
+        [Username] NVARCHAR(80) NOT NULL,
+        [Rol] NVARCHAR(20) NULL,
+        [DivisionUsuario] NVARCHAR(20) NULL,
+        [Modulo] NVARCHAR(50) NOT NULL,
+        [EntidadId] NVARCHAR(120) NOT NULL,
+        [Accion] NVARCHAR(30) NOT NULL,
+        [DetalleAnterior] NVARCHAR(MAX) NULL,
+        [DetalleNuevo] NVARCHAR(MAX) NULL
+    );
+    CREATE INDEX IX_Estrategia_Bitacora_Fecha ON [Estrategia].[thBitacoraCambios]([FechaHora] DESC);
+    CREATE INDEX IX_Estrategia_Bitacora_User ON [Estrategia].[thBitacoraCambios]([Username]);
+END
+GO

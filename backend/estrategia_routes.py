@@ -11,6 +11,7 @@ import re
 import collections
 from flask import Blueprint, jsonify, request, send_file
 import pyodbc
+from auth import get_current_user, registrar_bitacora
 
 from excel_estrategia_loader import (
     DEFAULT_EXCEL_PATH,
@@ -503,11 +504,14 @@ def create_estrategia_blueprint(dm, sql_conn):
 
     @bp.route('/proyecto/<int:id_proyecto>/relaciones', methods=['POST'])
     def save_proyecto_relaciones(id_proyecto):
-        """Guarda relaciones 0..N de un proyecto con SM actuales, equipos de cartera y PN."""
+        """Guarda relaciones 0..N de un proyecto con SM actuales, equipos de cartera y PN (solo ADMIN)."""
+        user = get_current_user()
+        if not user or user.get('rol') != 'ADMIN':
+            return jsonify({'success': False, 'error': 'Solo un administrador puede modificar relaciones de Estrategia'}), 403
         try:
             _, est_schema, _ = get_schemas()
             data = request.json or {}
-            usuario = (data.get('usuario') or 'administrador').strip()
+            usuario = user.get('username', 'admin')
             requiere_sm_pn = 1 if data.get('requiere_sm_pn', True) else 0
             sistemas_ids = data.get('sistemas_ids') or []
             equipos_cartera_ids = data.get('equipos_cartera_ids') or []
@@ -537,6 +541,9 @@ def create_estrategia_blueprint(dm, sql_conn):
                     VALUES (?, ?, 'DIRECTO', ?, ?)
                 """, (id_proyecto, int(pid), observaciones, usuario))
 
+            registrar_bitacora(conn, est_schema, user, 'ESTRATEGIA_PROYECTO', id_proyecto, 'ACTUALIZAR', None, {
+                'sistemas_ids': sistemas_ids, 'equipos_cartera_ids': equipos_cartera_ids, 'patrones_ids': patrones_ids
+            })
             conn.commit()
             conn.close()
             return jsonify({'success': True, 'id_proyecto': id_proyecto})
@@ -545,7 +552,10 @@ def create_estrategia_blueprint(dm, sql_conn):
 
     @bp.route('/cartera/<int:id_equipo>/clasificar', methods=['POST'])
     def clasificar_cartera(id_equipo):
-        """Clasifica un sistema de Cartera como NUEVO_SM, REEMPLAZO_SM o MEJORA_SM y guarda sus vínculos."""
+        """Clasifica un sistema de Cartera como NUEVO_SM, REEMPLAZO_SM o MEJORA_SM y guarda sus vínculos (solo ADMIN)."""
+        user = get_current_user()
+        if not user or user.get('rol') != 'ADMIN':
+            return jsonify({'success': False, 'error': 'Solo un administrador puede clasificar la Cartera'}), 403
         try:
             _, est_schema, _ = get_schemas()
             data = request.json or {}
@@ -556,7 +566,7 @@ def create_estrategia_blueprint(dm, sql_conn):
             sistemas_ids = data.get('sistemas_ids') or []
             patrones_ids = data.get('patrones_ids') or []
             observaciones = (data.get('observaciones') or '').strip()
-            usuario = (data.get('usuario') or 'administrador').strip()
+            usuario = user.get('username', 'admin')
 
             conn = get_conn()
             cursor = conn.cursor()
@@ -582,6 +592,9 @@ def create_estrategia_blueprint(dm, sql_conn):
                     VALUES (?, ?, 'PROYECTADO', ?, ?)
                 """, (id_equipo, int(pid), observaciones, usuario))
 
+            registrar_bitacora(conn, est_schema, user, 'ESTRATEGIA_CARTERA', id_equipo, 'CLASIFICAR', None, {
+                'tipo_accion': tipo_accion, 'sistemas_ids': sistemas_ids, 'patrones_ids': patrones_ids
+            })
             conn.commit()
             conn.close()
             return jsonify({'success': True, 'id_equipo': id_equipo, 'tipo_accion': tipo_accion})
@@ -590,11 +603,14 @@ def create_estrategia_blueprint(dm, sql_conn):
 
     @bp.route('/convenio/<int:id_convenio>/relaciones', methods=['POST'])
     def save_convenio_relaciones(id_convenio):
+        user = get_current_user()
+        if not user or user.get('rol') != 'ADMIN':
+            return jsonify({'success': False, 'error': 'Solo un administrador puede ligar convenios'}), 403
         try:
             _, est_schema, _ = get_schemas()
             data = request.json or {}
             proyectos_ids = data.get('proyectos_ids') or []
-            usuario = (data.get('usuario') or 'administrador').strip()
+            usuario = user.get('username', 'admin')
 
             conn = get_conn()
             cursor = conn.cursor()
@@ -604,6 +620,7 @@ def create_estrategia_blueprint(dm, sql_conn):
                     INSERT INTO [{est_schema}].[trConvenioProyecto] (IdConvenio, IdProyecto, Usuario)
                     VALUES (?, ?, ?)
                 """, (id_convenio, int(pid), usuario))
+            registrar_bitacora(conn, est_schema, user, 'ESTRATEGIA_CONVENIO', id_convenio, 'ACTUALIZAR', None, {'proyectos_ids': proyectos_ids})
             conn.commit()
             conn.close()
             return jsonify({'success': True, 'id_convenio': id_convenio})
@@ -612,6 +629,9 @@ def create_estrategia_blueprint(dm, sql_conn):
 
     @bp.route('/importar-excel', methods=['POST'])
     def importar_excel():
+        user = get_current_user()
+        if not user or user.get('rol') != 'ADMIN':
+            return jsonify({'success': False, 'error': 'Solo un administrador puede importar Excel de Estrategia'}), 403
         try:
             _, est_schema, _ = get_schemas()
             if 'file' in request.files and request.files['file'].filename:
@@ -622,6 +642,8 @@ def create_estrategia_blueprint(dm, sql_conn):
 
             conn = get_conn()
             stats = sync_estrategia_to_sql(conn, parsed, schema=est_schema)
+            registrar_bitacora(conn, est_schema, user, 'ESTRATEGIA_EXCEL', 'CARGA_MASIVA', 'IMPORTAR', None, stats)
+            conn.commit()
             conn.close()
             return jsonify({'success': True, 'stats': stats})
         except Exception as e:

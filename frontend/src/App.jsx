@@ -29,6 +29,9 @@ export default function App() {
   // Autenticación por clave
   const [authChecked, setAuthChecked] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [isPwdModalOpen, setIsPwdModalOpen] = useState(false);
+  const [pwdForm, setPwdForm] = useState({ current_password: '', new_password: '', msg: '', err: '' });
   const [authToken, setAuthToken] = useState(() => sessionStorage.getItem('cenam_auth_token') || '');
 
   // Tema Institucional SCS-AT (Claro por defecto)
@@ -114,8 +117,10 @@ export default function App() {
         if (res.ok) {
           const data = await res.json();
           setIsAuthenticated(Boolean(data.authenticated));
+          setCurrentUser(data.user || null);
         } else {
           setIsAuthenticated(false);
+          setCurrentUser(null);
         }
       } catch {
         setIsAuthenticated(false);
@@ -126,11 +131,12 @@ export default function App() {
     checkAuth();
   }, [authToken]);
 
-  const handleLoginSuccess = (token) => {
+  const handleLoginSuccess = (token, userObj) => {
     if (token) {
       sessionStorage.setItem('cenam_auth_token', token);
       setAuthToken(token);
     }
+    setCurrentUser(userObj || null);
     setIsAuthenticated(true);
     setAuthChecked(true);
   };
@@ -141,7 +147,28 @@ export default function App() {
     } catch {}
     sessionStorage.removeItem('cenam_auth_token');
     setAuthToken('');
+    setCurrentUser(null);
     setIsAuthenticated(false);
+  };
+
+  const handleChangeOwnPassword = async (e) => {
+    e.preventDefault();
+    setPwdForm(p => ({ ...p, msg: '', err: '' }));
+    try {
+      const res = await fetch(`${API_BASE}/auth/change-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ current_password: pwdForm.current_password, new_password: pwdForm.new_password })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setPwdForm({ current_password: '', new_password: '', msg: 'Contraseña actualizada correctamente.', err: '' });
+      } else {
+        setPwdForm(p => ({ ...p, err: data.error || 'No se pudo cambiar la contraseña' }));
+      }
+    } catch {
+      setPwdForm(p => ({ ...p, err: 'Error de conexión' }));
+    }
   };
 
   // Telemetría no visible de navegación y permanencia para la bitácora del servidor
@@ -435,6 +462,11 @@ export default function App() {
         onOpenTour={() => setIsTourOpen(true)}
         onLogout={handleLogout}
         sqlStatus={sqlStatus}
+        currentUser={currentUser}
+        onOpenChangePassword={() => {
+          setPwdForm({ current_password: '', new_password: '', msg: '', err: '' });
+          setIsPwdModalOpen(true);
+        }}
       />
 
       {/* Indicador Visual Ejecutivo de Actualización de Datos en Tiempo Real */}
@@ -584,14 +616,14 @@ export default function App() {
           {/* PESTAÑA 6: ESTRATEGIA, CARTERA FIVE, LT/PROYECTOS Y GESTOR DE RELACIONES */}
           {activeTab === 'estrategia' && (
             <div className="tab-fade-in">
-              <TabEstrategiaGestion apiBase={API_BASE} />
+              <TabEstrategiaGestion apiBase={API_BASE} currentUser={currentUser} />
             </div>
           )}
 
           {/* PESTAÑA 7: SALUD DE INFRAESTRUCTURA E IMPACTO EN SERVICIOS */}
           {activeTab === 'salud' && (
             <div className="tab-fade-in">
-              <TabSaludInfraestructura apiBase={API_BASE} />
+              <TabSaludInfraestructura apiBase={API_BASE} currentUser={currentUser} />
             </div>
           )}
         </ErrorBoundary>
@@ -617,6 +649,38 @@ export default function App() {
         onClose={() => setIsTourOpen(false)}
         onNavigateToTab={(tab) => setActiveTab(tab)}
       />
+
+      {isPwdModalOpen && (
+        <div className="est-modal-backdrop">
+          <form onSubmit={handleChangeOwnPassword} className="est-modal-card" style={{ maxWidth: '420px' }}>
+            <h3 style={{ margin: '0 0 12px 0', fontSize: '1.05rem' }}>Cambiar mi contraseña</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
+              <input
+                type="password"
+                placeholder="Contraseña actual"
+                value={pwdForm.current_password}
+                onChange={e => setPwdForm({ ...pwdForm, current_password: e.target.value })}
+                className="est-select"
+                required
+              />
+              <input
+                type="password"
+                placeholder="Nueva contraseña (mín. 6 caracteres)"
+                value={pwdForm.new_password}
+                onChange={e => setPwdForm({ ...pwdForm, new_password: e.target.value })}
+                className="est-select"
+                required
+              />
+              {pwdForm.err && <div style={{ color: '#ef4444', fontSize: '0.8rem' }}>{pwdForm.err}</div>}
+              {pwdForm.msg && <div style={{ color: '#10b981', fontSize: '0.8rem' }}>{pwdForm.msg}</div>}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button type="button" onClick={() => setIsPwdModalOpen(false)} className="est-btn-secondary">Cerrar</button>
+              <button type="submit" className="est-btn-primary">Guardar</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
