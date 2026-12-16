@@ -122,20 +122,42 @@ def create_salud_blueprint(dm, sql_conn):
     def get_conn():
         return pyodbc.connect(sql_conn.get_connection_string(), timeout=10)
 
+    _tipo_col_checked_schemas = set()
+
+    def _ensure_tipo_elemento_column(conn, est_schema):
+        """Asegura de forma idempotente la columna TipoElemento en tcEquipos."""
+        if est_schema in _tipo_col_checked_schemas:
+            return
+        try:
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                IF COL_LENGTH('{est_schema}.tcEquipos', 'TipoElemento') IS NULL
+                BEGIN
+                    ALTER TABLE [{est_schema}].[tcEquipos]
+                    ADD TipoElemento VARCHAR(30) NOT NULL CONSTRAINT DF_tcEquipos_TipoElemento DEFAULT 'EQUIPO';
+                END
+            """)
+            conn.commit()
+            _tipo_col_checked_schemas.add(est_schema)
+        except Exception:
+            # Si no hay permisos de DDL o ya existe, continuar sin interrumpir
+            _tipo_col_checked_schemas.add(est_schema)
+
     def _sync_equipos_to_sql(conn, est_schema, items):
         """Sincroniza equipos reales por NoInventario preservando estatus/observaciones ya capturados."""
+        _ensure_tipo_elemento_column(conn, est_schema)
         cursor = conn.cursor()
         cursor.execute(f"SELECT TOP 1 IdEstatus FROM [{est_schema}].[tcEstatusOperativo] WHERE EsProblema = 0 ORDER BY Orden")
         row_ok = cursor.fetchone()
         default_estatus_id = int(row_ok[0]) if row_ok else 1
 
-        # Si solo existían registros dummy (sin NoInventario), limpiarlos antes de cargar el catálogo real
-        cursor.execute(f"SELECT COUNT(*) FROM [{est_schema}].[tcEquipos] WHERE NoInventario IS NOT NULL")
+        # Si solo existían registros dummy de equipos (sin NoInventario), limpiarlos antes de cargar el catálogo real
+        cursor.execute(f"SELECT COUNT(*) FROM [{est_schema}].[tcEquipos] WHERE NoInventario IS NOT NULL AND ISNULL(TipoElemento, 'EQUIPO') = 'EQUIPO'")
         real_count = int(cursor.fetchone()[0])
         if real_count == 0:
-            cursor.execute(f"DELETE FROM [{est_schema}].[tcEquipos] WHERE NoInventario IS NULL")
+            cursor.execute(f"DELETE FROM [{est_schema}].[tcEquipos] WHERE NoInventario IS NULL AND ISNULL(TipoElemento, 'EQUIPO') = 'EQUIPO'")
 
-        cursor.execute(f"SELECT ISNULL(NoInventario, ''), IdEquipo FROM [{est_schema}].[tcEquipos]")
+        cursor.execute(f"SELECT ISNULL(NoInventario, ''), IdEquipo FROM [{est_schema}].[tcEquipos] WHERE ISNULL(TipoElemento, 'EQUIPO') = 'EQUIPO'")
         existing_map = {str(r[0]): int(r[1]) for r in cursor.fetchall() if r[0]}
         cursor.execute(f"SELECT ISNULL(MAX(IdEquipo), 0) FROM [{est_schema}].[tcEquipos]")
         next_id = int(cursor.fetchone()[0]) + 1
@@ -154,8 +176,8 @@ def create_salud_blueprint(dm, sql_conn):
             else:
                 cursor.execute(f"""
                     INSERT INTO [{est_schema}].[tcEquipos]
-                    (IdEquipo, NoInventario, Descripcion, Marca, Modelo, NumeroSerie, IdEstatus, Activo, Usuario)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'excel_import')
+                    (IdEquipo, NoInventario, Descripcion, Marca, Modelo, NumeroSerie, IdEstatus, Activo, Usuario, TipoElemento)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'excel_import', 'EQUIPO')
                 """, (next_id, no_inv[:80] if no_inv else None, it['descripcion'][:500], it['marca'][:150], it['modelo'][:150], it['numero_serie'][:150], default_estatus_id))
                 if no_inv:
                     existing_map[no_inv] = next_id
@@ -166,8 +188,9 @@ def create_salud_blueprint(dm, sql_conn):
 
     def _ensure_equipos_seeded(conn, est_schema):
         """Si aún no hay equipos reales con NoInventario y existe Equipos costeo.xlsx, los carga automáticamente."""
+        _ensure_tipo_elemento_column(conn, est_schema)
         cursor = conn.cursor()
-        cursor.execute(f"SELECT COUNT(*) FROM [{est_schema}].[tcEquipos] WHERE NoInventario IS NOT NULL")
+        cursor.execute(f"SELECT COUNT(*) FROM [{est_schema}].[tcEquipos] WHERE NoInventario IS NOT NULL AND ISNULL(TipoElemento, 'EQUIPO') = 'EQUIPO'")
         if int(cursor.fetchone()[0]) == 0 and os.path.exists(DEFAULT_EQUIPOS_EXCEL):
             items = parse_equipos_costeo_excel(DEFAULT_EQUIPOS_EXCEL)
             _sync_equipos_to_sql(conn, est_schema, items)
@@ -179,7 +202,7 @@ def create_salud_blueprint(dm, sql_conn):
         """
         _ensure_equipos_seeded(conn, est_schema)
         cursor = conn.cursor()
-        cursor.execute(f"SELECT ISNULL(NoInventario, ''), IdEquipo FROM [{est_schema}].[tcEquipos] WHERE NoInventario IS NOT NULL")
+        cursor.execute(f"SELECT ISNULL(NoInventario, ''), IdEquipo FROM [{est_schema}].[tcEquipos] WHERE NoInventario IS NOT NULL AND ISNULL(TipoElemento, 'EQUIPO') = 'EQUIPO'")
         inv_to_id = {str(r[0]): int(r[1]) for r in cursor.fetchall()}
 
         # Dar de alta equipos faltantes en tcEquipos
@@ -195,8 +218,8 @@ def create_salud_blueprint(dm, sql_conn):
                 meta = parsed['equipos_meta'][inv]
                 cursor.execute(f"""
                     INSERT INTO [{est_schema}].[tcEquipos]
-                    (IdEquipo, NoInventario, Descripcion, Marca, Modelo, NumeroSerie, IdEstatus, Activo, Usuario, Observaciones)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'costeo_servicio_auto', 'Alta automática desde Equipos costeo_servicio.xlsx')
+                    (IdEquipo, NoInventario, Descripcion, Marca, Modelo, NumeroSerie, IdEstatus, Activo, Usuario, Observaciones, TipoElemento)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'costeo_servicio_auto', 'Alta automática desde Equipos costeo_servicio.xlsx', 'EQUIPO')
                 """, (next_id, inv[:80], meta['descripcion'][:500], meta['marca'][:150], meta['modelo'][:150], meta['numero_serie'][:150], default_estatus_id))
                 inv_to_id[inv] = next_id
                 next_id += 1
@@ -266,22 +289,28 @@ def create_salud_blueprint(dm, sql_conn):
         Calcula el estado efectivo (propio y propagado por equipos) de SM y PN,
         y los CIS afectados con sus condiciones operativas.
         """
+        _ensure_tipo_elemento_column(conn, est_schema)
         cursor = conn.cursor()
         estatus_list, estatus_by_id, default_ok = _get_estatus_map(cursor, est_schema)
         default_id = default_ok['id_estatus'] if default_ok else 1
 
-        # 1. Equipos y su estatus
+        # 1. Equipos y Accesorios/Refacciones y su estatus
         cursor.execute(f"""
-            SELECT e.IdEquipo, e.Descripcion, e.Marca, e.Modelo, e.NumeroSerie,
-                   e.IdResguardoPersona, e.NombreResguardo, e.IdEstatus, ISNULL(e.Observaciones, '')
+            SELECT e.IdEquipo, ISNULL(e.NoInventario, ''), e.Descripcion, e.Marca, e.Modelo, e.NumeroSerie,
+                   e.IdResguardoPersona, e.NombreResguardo, e.IdEstatus, ISNULL(e.Observaciones, ''),
+                   ISNULL(e.TipoElemento, 'EQUIPO')
             FROM [{est_schema}].[tcEquipos] e
             WHERE e.Activo = 1
         """)
         equipos_map = {}
-        for eid, desc, marca, mod, serie, id_resp, nom_resp, id_est, obs in cursor.fetchall():
+        for row in cursor.fetchall():
+            eid, no_inv, desc, marca, mod, serie, id_resp, nom_resp, id_est, obs = row[:10]
+            tipo_elem = row[10] if len(row) > 10 and row[10] else 'EQUIPO'
             est_obj = estatus_by_id.get(int(id_est), default_ok)
             equipos_map[int(eid)] = {
                 'id_equipo': int(eid),
+                'no_inventario': no_inv or '',
+                'tipo_elemento': tipo_elem,
                 'descripcion': desc,
                 'marca': marca or '',
                 'modelo': mod or '',
@@ -535,12 +564,16 @@ def create_salud_blueprint(dm, sql_conn):
             _ensure_equipos_seeded(conn, est_schema)
             search = (request.args.get('search') or '').strip()
             estatus_id = request.args.get('estatus_id', type=int)
+            tipo_elemento = (request.args.get('tipo_elemento') or '').strip().upper()
             page = max(1, request.args.get('page', default=1, type=int))
             page_size = min(100, max(5, request.args.get('page_size', default=25, type=int)))
             offset = (page - 1) * page_size
 
             where_clauses = ["e.Activo = 1"]
             params = []
+            if tipo_elemento in ('EQUIPO', 'ACCESORIO_REFACCION'):
+                where_clauses.append("ISNULL(e.TipoElemento, 'EQUIPO') = ?")
+                params.append(tipo_elemento)
             if estatus_id:
                 where_clauses.append("e.IdEstatus = ?")
                 params.append(estatus_id)
@@ -568,7 +601,7 @@ def create_salud_blueprint(dm, sql_conn):
                 SELECT e.IdEquipo, ISNULL(e.NoInventario, ''), e.Descripcion, ISNULL(e.Marca, ''), ISNULL(e.Modelo, ''),
                        ISNULL(e.NumeroSerie, ''), e.IdResguardoPersona, ISNULL(e.NombreResguardo, ''),
                        e.IdEstatus, st.Codigo, st.Nombre, st.ColorHex, st.EsProblema,
-                       ISNULL(e.Observaciones, '')
+                       ISNULL(e.Observaciones, ''), ISNULL(e.TipoElemento, 'EQUIPO')
                 FROM [{est_schema}].[tcEquipos] e
                 INNER JOIN [{est_schema}].[tcEstatusOperativo] st ON e.IdEstatus = st.IdEstatus
                 WHERE {where_sql}
@@ -584,6 +617,7 @@ def create_salud_blueprint(dm, sql_conn):
                 items.append({
                     'id_equipo': eid,
                     'no_inventario': r[1],
+                    'tipo_elemento': r[14] if len(r) > 14 and r[14] else 'EQUIPO',
                     'descripcion': r[2],
                     'marca': r[3],
                     'modelo': r[4],
@@ -644,7 +678,12 @@ def create_salud_blueprint(dm, sql_conn):
                 return jsonify({'success': False, 'error': 'La descripción es obligatoria'}), 400
 
             conn = get_conn()
+            _ensure_tipo_elemento_column(conn, est_schema)
             cursor = conn.cursor()
+            tipo_elemento = (data.get('tipo_elemento') or 'EQUIPO').strip().upper()
+            if tipo_elemento not in ('EQUIPO', 'ACCESORIO_REFACCION'):
+                tipo_elemento = 'EQUIPO'
+
             id_eq_raw = str(data.get('id_equipo', '')).strip()
             if id_eq_raw.isdigit():
                 id_equipo = int(id_eq_raw)
@@ -652,14 +691,18 @@ def create_salud_blueprint(dm, sql_conn):
                 cursor.execute(f"SELECT ISNULL(MAX(IdEquipo), 0) + 1 FROM [{est_schema}].[tcEquipos]")
                 id_equipo = int(cursor.fetchone()[0])
 
+            no_inv = (data.get('no_inventario') or '').strip()
+            if tipo_elemento == 'ACCESORIO_REFACCION' and not no_inv:
+                no_inv = f"AR-{id_equipo:04d}"
+
             usuario = user.get('username', 'admin')
             cursor.execute(f"""
                 INSERT INTO [{est_schema}].[tcEquipos]
-                (IdEquipo, NoInventario, Descripcion, Marca, Modelo, NumeroSerie, IdResguardoPersona, NombreResguardo, IdEstatus, Observaciones, Activo, Usuario)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                (IdEquipo, NoInventario, Descripcion, Marca, Modelo, NumeroSerie, IdResguardoPersona, NombreResguardo, IdEstatus, Observaciones, Activo, Usuario, TipoElemento)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
             """, (
                 id_equipo,
-                (data.get('no_inventario') or '').strip() or None,
+                no_inv or None,
                 descripcion,
                 (data.get('marca') or '').strip(),
                 (data.get('modelo') or '').strip(),
@@ -668,12 +711,14 @@ def create_salud_blueprint(dm, sql_conn):
                 (data.get('nombre_resguardo') or '').strip(),
                 int(data['id_estatus']),
                 (data.get('observaciones') or '').strip(),
-                usuario
+                usuario,
+                tipo_elemento
             ))
-            registrar_bitacora(conn, est_schema, user, 'EQUIPO', id_equipo, 'CREAR', None, {'descripcion': descripcion, 'id_estatus': int(data['id_estatus'])})
+            entidad_log = 'ACCESORIO_REFACCION' if tipo_elemento == 'ACCESORIO_REFACCION' else 'EQUIPO'
+            registrar_bitacora(conn, est_schema, user, entidad_log, id_equipo, 'CREAR', None, {'descripcion': descripcion, 'no_inventario': no_inv, 'tipo_elemento': tipo_elemento, 'id_estatus': int(data['id_estatus'])})
             conn.commit()
             conn.close()
-            return jsonify({'success': True, 'id_equipo': id_equipo})
+            return jsonify({'success': True, 'id_equipo': id_equipo, 'no_inventario': no_inv, 'tipo_elemento': tipo_elemento})
         except Exception as e:
             return jsonify({'success': False, 'error': str(e)}), 500
 
@@ -687,15 +732,22 @@ def create_salud_blueprint(dm, sql_conn):
             data = request.get_json(silent=True) or {}
             usuario = user.get('username', 'admin')
             conn = get_conn()
+            _ensure_tipo_elemento_column(conn, est_schema)
             cursor = conn.cursor()
+            tipo_elemento = (data.get('tipo_elemento') or 'EQUIPO').strip().upper()
+            if tipo_elemento not in ('EQUIPO', 'ACCESORIO_REFACCION'):
+                tipo_elemento = 'EQUIPO'
+            no_inv = (data.get('no_inventario') or '').strip()
+            if tipo_elemento == 'ACCESORIO_REFACCION' and not no_inv:
+                no_inv = f"AR-{id_equipo:04d}"
             cursor.execute(f"""
                 UPDATE [{est_schema}].[tcEquipos]
                 SET NoInventario = ?, Descripcion = ?, Marca = ?, Modelo = ?, NumeroSerie = ?,
                     IdResguardoPersona = ?, NombreResguardo = ?, IdEstatus = ?,
-                    Observaciones = ?, Usuario = ?, FechaActualizacion = SYSDATETIME()
+                    Observaciones = ?, TipoElemento = ?, Usuario = ?, FechaActualizacion = SYSDATETIME()
                 WHERE IdEquipo = ?
             """, (
-                (data.get('no_inventario') or '').strip() or None,
+                no_inv or None,
                 (data.get('descripcion') or '').strip(),
                 (data.get('marca') or '').strip(),
                 (data.get('modelo') or '').strip(),
@@ -704,6 +756,7 @@ def create_salud_blueprint(dm, sql_conn):
                 (data.get('nombre_resguardo') or '').strip(),
                 int(data['id_estatus']),
                 (data.get('observaciones') or '').strip(),
+                tipo_elemento,
                 usuario,
                 id_equipo
             ))
