@@ -167,6 +167,38 @@ class TestSaludInfraestructura(unittest.TestCase):
         self.assertIn('510308103197', invs)
         self.assertIn('C00099', invs)
 
+    def test_08_costeo_servicio_excel_parsed(self):
+        from infraestructura_salud_routes import parse_equipos_costeo_servicio_excel, DEFAULT_COSTEO_SERVICIO_EXCEL
+        if not os.path.exists(DEFAULT_COSTEO_SERVICIO_EXCEL):
+            self.skipTest('Equipos costeo_servicio.xlsx no presente')
+        parsed = parse_equipos_costeo_servicio_excel(DEFAULT_COSTEO_SERVICIO_EXCEL)
+        self.assertEqual(parsed['duplicados_omitidos'], 30)
+        self.assertEqual(len(parsed['relaciones']), 12616)
+        self.assertIn('CN-OYPY4N 64180-26B-11PS', parsed['equipos_meta'])
+
+    @patch('infraestructura_salud_routes.pyodbc.connect')
+    def test_09_sugerir_equipos_desde_cis_con_inconsistencias(self, mock_connect):
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_cursor.fetchone.return_value = [1]  # _ensure_costeo_servicio_seeded
+        mock_cursor.fetchall.side_effect = [
+            [(1001, '510308103197', 'Multímetro', 'Fluke', '8588A', 'FLK-001', 'PARCIAL', 'Parcial', '#d97706', 1, 2)],
+            [('410-E009-001-CC',)]
+        ]
+        mock_conn.cursor.return_value = mock_cursor
+        mock_connect.return_value = mock_conn
+
+        headers = self._login_headers()
+        res = self.client.post(
+            '/api/salud/costeo-servicio/sugerir-equipos',
+            json={'cis_list': ['410-E009-001-CC', '999-NOEXISTE-001'], 'target_tipo': 'SM', 'target_id': 999},
+            headers=headers
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(len(data['equipos']), 1)
+        self.assertGreaterEqual(len(data['inconsistencias']), 2)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
