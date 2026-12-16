@@ -102,8 +102,38 @@ const TOUR_SCENES = [
     mockupType: 'auditoria'
   },
   {
+    id: 'estrategia',
+    title: '6. Estrategia & Cartera FIVE',
+    subtitle: 'Pestaña 6: Líneas de Trabajo, Proyectos, Cartera 2610K2H0001 y Convenios',
+    tag: 'Pestaña 6 • Estrategia',
+    duration: 12,
+    tabTarget: 'estrategia',
+    description: 'Conecta la planeación estratégica con la operación actual: vincula 24 Líneas de Trabajo y 85 Proyectos con Sistemas de Medición, Patrones Nacionales, Cartera de Inversión (62 sistemas / 428 equipos) y Convenios 2026.',
+    benefits: [
+      'Visibilidad bidireccional LT ↔ Proyectos, Cartera SM (Nuevo / Reemplazo / Mejora) y Convenios.',
+      'Gestor intuitivo con buscador en tiempo real, chips removibles y sincronización bidireccional Excel.',
+      'Edición exclusiva para Administrador; consulta abierta para Dirección y Áreas.'
+    ],
+    mockupType: 'estrategia'
+  },
+  {
+    id: 'salud',
+    title: '7. Salud & Impacto en Servicios',
+    subtitle: 'Pestaña 7: Estatus Operativo de PN, SM, Equipos y Condiciones CIS',
+    tag: 'Pestaña 7 • Salud & Impacto',
+    duration: 13,
+    tabTarget: 'salud',
+    description: 'Monitorea en tiempo real qué PN, SM y Equipos están Completos, Parciales o Dañados, conforma sistemas desde el inventario o desde Servicios (CIS) y documenta las condiciones operativas ante contingencias.',
+    benefits: [
+      'Resumen gerencial por Total, Área y Laboratorio con propagación automática de fallos.',
+      'Asistente desde Equipos de Costeo (CIS), advertencias de equipos compartidos y bitácora por usuario.',
+      'Permisos jerárquicos por Área (3 dígitos o centena ej. 700 → 710..740) y catálogo configurable.'
+    ],
+    mockupType: 'salud'
+  },
+  {
     id: 'sync',
-    title: '6. Sincronización en Vivo (Hora UTC-6)',
+    title: '8. Sincronización en Vivo (Hora UTC-6)',
     subtitle: 'Píldora Flotante Inteligente & Control de Tema',
     tag: 'Control • Tiempo Real',
     duration: 9,
@@ -662,7 +692,95 @@ function TourSimulationCanvas({ mockupType, progress }) {
         </div>
       )}
 
-      {/* 6. MOCKUP DE SINCRONIZACIÓN Y PÍLDORA FLOTANTE */}
+      {/* 6. MOCKUP DE PESTAÑA 6 (ESTRATEGIA & CARTERA) */}
+      {mockupType === 'estrategia' && (
+        <div className="sim-screen sim-servicios-view">
+          <div className="sim-kpi-row">
+            <div className="sim-kpi-card">
+              <span className="lbl">Cartera 2610K2H0001</span>
+              <span className="val">62 SM</span>
+              <span className="badge">428 Equipos</span>
+            </div>
+            <div className="sim-kpi-card purple">
+              <span className="lbl">Líneas & Proyectos</span>
+              <span className="val">24 LT / 85 P</span>
+              <span className="badge">Trazabilidad 0..N</span>
+            </div>
+            <div className="sim-kpi-card green">
+              <span className="lbl">Convenios 2026</span>
+              <span className="val">33 Vigentes</span>
+              <span className="badge">10 En Proceso</span>
+            </div>
+          </div>
+
+          <div className="sim-table-mock">
+            <div className="sim-table-row head">
+              <span>Línea de Trabajo</span>
+              <span>Proyectos</span>
+              <span>Vertiente Cartera</span>
+              <span>Vínculo</span>
+            </div>
+            <div className={`sim-table-row ${progress > 30 ? 'highlight-row' : ''}`}>
+              <strong>LT 4 · Alimentos</strong>
+              <span>11 proyectos</span>
+              <span>Mejora / Nuevo SM</span>
+              <span className="pn-tag">SM + PN</span>
+            </div>
+            <div className="sim-table-row">
+              <strong>LT 24 · Micro-manufactura</strong>
+              <span>8 proyectos</span>
+              <span>Reemplazo SM</span>
+              <span className="pn-tag">Convenio CGC</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. MOCKUP DE PESTAÑA 7 (SALUD & IMPACTO) */}
+      {mockupType === 'salud' && (
+        <div className="sim-screen sim-servicios-view">
+          <div className="sim-kpi-row">
+            <div className="sim-kpi-card green">
+              <span className="lbl">Equipos Reales</span>
+              <span className="val">1,809</span>
+              <span className="badge">Búsqueda SQL</span>
+            </div>
+            <div className="sim-kpi-card" style={{ color: '#d97706' }}>
+              <span className="lbl">Parciales</span>
+              <span className="val">Operando</span>
+              <span className="badge">Con condición</span>
+            </div>
+            <div className="sim-kpi-card" style={{ color: '#dc2626' }}>
+              <span className="lbl">Dañados</span>
+              <span className="val">Alerta CIS</span>
+              <span className="badge">Impacto por Área/Lab</span>
+            </div>
+          </div>
+
+          <div className="sim-table-mock">
+            <div className="sim-table-row head">
+              <span>CIS Afectado</span>
+              <span>Área / Lab</span>
+              <span>Origen</span>
+              <span>Condición Operativa</span>
+            </div>
+            <div className={`sim-table-row ${progress > 30 ? 'highlight-row' : ''}`}>
+              <strong className="code">410-E009-001-CC</strong>
+              <span>410 / Eléctrica</span>
+              <span>SM Parcial</span>
+              <span>Sustitución + ↑ Incertidumbre</span>
+            </div>
+            <div className="sim-table-row">
+              <strong className="code">730-F007-114-CC</strong>
+              <span>730 / Masa</span>
+              <span>Equipo Dañado</span>
+              <span>↑ Tiempo de entrega</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. MOCKUP DE SINCRONIZACIÓN Y PÍLDORA FLOTANTE */}
       {mockupType === 'sync' && (
         <div className="sim-screen sim-sync-view">
           <div className="sim-page-scroll-mock">
