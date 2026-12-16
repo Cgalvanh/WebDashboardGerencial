@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
-import { Lock, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Lock, User, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
 
 export default function LoginGate({ apiBase, onLoginSuccess }) {
+  const [username, setUsername] = useState('admin');
   const [clave, setClave] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!clave.trim()) {
-      setError('Ingrese la clave de acceso.');
+    if (!username.trim() || !clave.trim()) {
+      setError('Ingrese su usuario y contraseña.');
       return;
     }
     setLoading(true);
@@ -19,13 +20,13 @@ export default function LoginGate({ apiBase, onLoginSuccess }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ clave })
+        body: JSON.stringify({ username: username.trim(), password: clave })
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        onLoginSuccess(data.token);
+        onLoginSuccess(data.token, data.user);
       } else {
-        setError(data.error || 'Clave de acceso incorrecta.');
+        setError(data.error || 'Usuario o contraseña incorrectos.');
       }
     } catch (err) {
       setError('No se pudo conectar con el servidor de autenticación.');
@@ -52,7 +53,7 @@ export default function LoginGate({ apiBase, onLoginSuccess }) {
           padding: '32px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '18px'
+          gap: '16px'
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -60,8 +61,8 @@ export default function LoginGate({ apiBase, onLoginSuccess }) {
             width: '44px',
             height: '44px',
             borderRadius: '12px',
-            background: 'rgba(59, 130, 246, 0.15)',
-            color: '#3b82f6',
+            background: 'rgba(30, 64, 175, 0.14)',
+            color: '#1e40af',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center'
@@ -70,37 +71,37 @@ export default function LoginGate({ apiBase, onLoginSuccess }) {
           </div>
           <div>
             <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Dashboard Gerencial CENAM</h2>
-            <div style={{ fontSize: '0.8rem', opacity: 0.75 }}>Acceso restringido mediante clave</div>
+            <div style={{ fontSize: '0.8rem', opacity: 0.75 }}>Acceso controlado por usuario y área</div>
           </div>
         </div>
 
         <div>
           <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: '6px' }}>
-            Clave de acceso
+            Usuario
           </label>
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            border: '1px solid var(--border-color, #cbd5e1)',
-            borderRadius: '8px',
-            padding: '8px 12px'
-          }}>
-            <Lock size={16} style={{ opacity: 0.65 }} />
+          <div className="est-search-box" style={{ padding: '8px 12px' }}>
+            <User size={16} />
+            <input
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="admin o usuario de área..."
+              autoFocus
+            />
+          </div>
+        </div>
+
+        <div>
+          <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: '6px' }}>
+            Contraseña
+          </label>
+          <div className="est-search-box" style={{ padding: '8px 12px' }}>
+            <Lock size={16} />
             <input
               type="password"
               value={clave}
               onChange={(e) => setClave(e.target.value)}
-              placeholder="Ingrese su clave..."
-              autoFocus
-              style={{
-                border: 'none',
-                outline: 'none',
-                background: 'transparent',
-                width: '100%',
-                fontSize: '0.92rem',
-                color: 'var(--text-primary, #0f172a)'
-              }}
+              placeholder="Ingrese su contraseña..."
             />
           </div>
         </div>
@@ -124,13 +125,12 @@ export default function LoginGate({ apiBase, onLoginSuccess }) {
         <button
           type="submit"
           disabled={loading}
-          className="btn-primary"
+          className="est-btn-primary"
           style={{
             width: '100%',
             justifyContent: 'center',
             padding: '10px 16px',
-            fontSize: '0.92rem',
-            fontWeight: 600
+            fontSize: '0.92rem'
           }}
         >
           <span>{loading ? 'Verificando...' : 'Ingresar al Dashboard'}</span>

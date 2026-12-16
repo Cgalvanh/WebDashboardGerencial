@@ -55,7 +55,11 @@ def registrar_evento_navegacion(ip, metodo, ruta, status, duracion_ms, user_agen
 
 app = Flask(__name__, static_folder=FRONTEND_DIST, static_url_path='')
 CORS(app, supports_credentials=True)
-app.register_blueprint(create_auth_blueprint())
+
+# Inicializar DataManager y Conector SQL
+dm = DataManager()
+sql_conn = SQLServerConnector()
+app.register_blueprint(create_auth_blueprint(sql_conn))
 
 @app.before_request
 def antes_de_solicitud():
@@ -93,10 +97,7 @@ def serve_tour():
         return send_file(tour_file)
     return "Recorrido guiado no encontrado", 404
 
-# Inicializar DataManager y Conector SQL
-dm = DataManager()
-sql_conn = SQLServerConnector()
-
+# Registrar blueprints de Estrategia y Salud
 from estrategia_routes import create_estrategia_blueprint
 from infraestructura_salud_routes import create_salud_blueprint
 app.register_blueprint(create_estrategia_blueprint(dm, sql_conn))

@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Activity, Wrench, Layers, AlertTriangle, Search, Plus, X, Save, Settings
+  Activity, Wrench, Layers, AlertTriangle, Search, Plus, X, Save, Settings, History, Users
 } from 'lucide-react';
 
-export default function TabSaludInfraestructura({ apiBase }) {
-  const [subTab, setSubTab] = useState('resumen'); // resumen | equipos | composicion | servicios
+export default function TabSaludInfraestructura({ apiBase, currentUser }) {
+  const isAdmin = currentUser?.rol === 'ADMIN';
+  const canEditGeneral = currentUser?.rol === 'ADMIN' || currentUser?.rol === 'AREA';
+  const [subTab, setSubTab] = useState('resumen'); // resumen | equipos | composicion | servicios | bitacora | usuarios
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
@@ -25,6 +27,19 @@ export default function TabSaludInfraestructura({ apiBase }) {
   // Composición SM / PN
   const [compTipo, setCompTipo] = useState('SM'); // SM | PN
   const [compSearch, setCompSearch] = useState('');
+  const [compAreaFiltro, setCompAreaFiltro] = useState('');
+  const [compEstatusFiltro, setCompEstatusFiltro] = useState('');
+  const [compUsoAdvertencias, setCompUsoAdvertencias] = useState([]);
+
+  // Bitácora y Usuarios
+  const [bitacoraData, setBitacoraData] = useState({ total: 0, page: 1, registros: [] });
+  const [bitModulo, setBitModulo] = useState('');
+  const [bitUser, setBitUser] = useState('');
+  const [bitPage, setBitPage] = useState(1);
+
+  const [usersList, setUsersList] = useState([]);
+  const [editingUser, setEditingUser] = useState(null);
+  const [resetPwdModal, setResetPwdModal] = useState(null);
 
   // Servicios afectados
   const [servSearch, setServSearch] = useState('');
@@ -179,6 +194,64 @@ export default function TabSaludInfraestructura({ apiBase }) {
     }
   };
 
+  useEffect(() => {
+    if (!editingComp) {
+      setCompUsoAdvertencias([]);
+      return;
+    }
+    const eqIds = (editingComp.equipos || []).map(e => e.id_equipo);
+    if (eqIds.length === 0) {
+      setCompUsoAdvertencias([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${apiBase}/salud/equipos/uso-areas`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            equipos_ids: eqIds,
+            target_division: editingComp.direccion || '',
+            target_tipo: editingComp.tipo,
+            target_id: editingComp.id
+          })
+        });
+        if (res.ok && !cancelled) {
+          const data = await res.json();
+          setCompUsoAdvertencias(data.advertencias || []);
+        }
+      } catch {}
+    })();
+    return () => { cancelled = true; };
+  }, [apiBase, editingComp]);
+
+  const fetchBitacora = useCallback(async () => {
+    try {
+      const params = new URLSearchParams({ page: bitPage, page_size: 25 });
+      if (bitModulo) params.set('modulo', bitModulo);
+      if (bitUser.trim()) params.set('username', bitUser.trim());
+      const res = await fetch(`${apiBase}/salud/bitacora?${params.toString()}`);
+      if (res.ok) setBitacoraData(await res.json());
+    } catch {}
+  }, [apiBase, bitPage, bitModulo, bitUser]);
+
+  const fetchUsers = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      const res = await fetch(`${apiBase}/auth/users`);
+      if (res.ok) {
+        const data = await res.json();
+        setUsersList(data.users || []);
+      }
+    } catch {}
+  }, [apiBase, isAdmin]);
+
+  useEffect(() => {
+    if (subTab === 'bitacora') fetchBitacora();
+    if (subTab === 'usuarios') fetchUsers();
+  }, [subTab, fetchBitacora, fetchUsers]);
+
   const defaultEstatusId = estatusList[0]?.id_estatus || 1;
 
   const saveEquipo = async () => {
@@ -312,7 +385,18 @@ export default function TabSaludInfraestructura({ apiBase }) {
   };
 
   const totales = resumen?.totales || {};
-  const compList = (compTipo === 'SM' ? sistemasEstado : patronesEstado).filter(item => {
+  const compRaw = compTipo === 'SM' ? sistemasEstado : patronesEstado;
+  const compAreasDisponibles = Array.from(
+    new Map(
+      compRaw
+        .filter(x => x.direccion)
+        .map(x => [String(x.direccion), x.nombre_direccion ? `${x.direccion} - ${x.nombre_direccion}` : String(x.direccion)])
+    ).entries()
+  ).sort((a, b) => a[0].localeCompare(b[0]));
+
+  const compList = compRaw.filter(item => {
+    if (compAreaFiltro && String(item.direccion || '') !== String(compAreaFiltro)) return false;
+    if (compEstatusFiltro && String(item.effective_estatus?.id_estatus || '') !== String(compEstatusFiltro)) return false;
     if (!compSearch.trim()) return true;
     const q = compSearch.toLowerCase();
     const txt = `${item.clave || ''} ${item.descripcion || item.nombre || ''}`.toLowerCase();
@@ -334,7 +418,9 @@ export default function TabSaludInfraestructura({ apiBase }) {
             { id: 'resumen', label: 'Resumen Gerencial', icon: Activity },
             { id: 'equipos', label: `Equipos (${equiposPageData.total})`, icon: Wrench },
             { id: 'composicion', label: 'Composición SM & PN', icon: Layers },
-            { id: 'servicios', label: `Servicios Afectados (${serviciosAfectados.length})`, icon: AlertTriangle }
+            { id: 'servicios', label: `Servicios Afectados (${serviciosAfectados.length})`, icon: AlertTriangle },
+            { id: 'bitacora', label: 'Bitácora', icon: History },
+            ...(isAdmin ? [{ id: 'usuarios', label: 'Usuarios', icon: Users }] : [])
           ].map(t => {
             const Icon = t.icon;
             return (
@@ -351,14 +437,16 @@ export default function TabSaludInfraestructura({ apiBase }) {
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setEditingEstatus({ isNew: true, codigo: '', nombre: '', color_hex: '#0284c7', es_problema: false, orden: estatusList.length + 1 })}
-          className="est-btn-secondary"
-        >
-          <Settings size={15} />
-          Catálogo de Estatus
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setEditingEstatus({ isNew: true, codigo: '', nombre: '', color_hex: '#0284c7', es_problema: false, orden: estatusList.length + 1, estatus_password: '' })}
+            className="est-btn-secondary"
+          >
+            <Settings size={15} />
+            Catálogo de Estatus
+          </button>
+        )}
       </div>
 
       {toast && (
@@ -479,7 +567,8 @@ export default function TabSaludInfraestructura({ apiBase }) {
                 <button
                   key={est.id_estatus}
                   type="button"
-                  onClick={() => setEditingEstatus({ isNew: false, ...est })}
+                  disabled={!isAdmin}
+                  onClick={() => isAdmin && setEditingEstatus({ isNew: false, ...est, estatus_password: '' })}
                   className="est-btn-secondary"
                   style={{ gap: '8px' }}
                 >
@@ -611,6 +700,18 @@ export default function TabSaludInfraestructura({ apiBase }) {
                 onChange={e => setCompSearch(e.target.value)}
               />
             </div>
+            <select value={compAreaFiltro} onChange={e => setCompAreaFiltro(e.target.value)} className="est-select">
+              <option value="">Todas las Áreas</option>
+              {compAreasDisponibles.map(([cod, label]) => (
+                <option key={cod} value={cod}>{label}</option>
+              ))}
+            </select>
+            <select value={compEstatusFiltro} onChange={e => setCompEstatusFiltro(e.target.value)} className="est-select">
+              <option value="">Todos los estatus</option>
+              {estatusList.map(est => (
+                <option key={est.id_estatus} value={est.id_estatus}>{est.nombre}</option>
+              ))}
+            </select>
           </div>
 
           <div style={{ overflowX: 'auto' }}>
@@ -618,6 +719,7 @@ export default function TabSaludInfraestructura({ apiBase }) {
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
                   <th style={{ padding: '8px' }}>Clave / ID</th>
+                  <th style={{ padding: '8px' }}>Área</th>
                   <th style={{ padding: '8px' }}>Nombre / Descripción</th>
                   <th style={{ padding: '8px' }}>Estatus Efectivo</th>
                   <th style={{ padding: '8px' }}>Equipos asignados</th>
@@ -632,6 +734,7 @@ export default function TabSaludInfraestructura({ apiBase }) {
                   return (
                     <tr key={idVal} style={{ borderBottom: '1px solid var(--border-color)' }}>
                       <td style={{ padding: '8px', fontWeight: 600 }}>{item.clave || `#${idVal}`}</td>
+                      <td style={{ padding: '8px', fontSize: '0.78rem' }}>{item.direccion || '—'}</td>
                       <td style={{ padding: '8px', maxWidth: '340px' }}>{titulo}</td>
                       <td style={{ padding: '8px' }}>
                         {renderEstatusBadge(item.effective_estatus)}
@@ -648,35 +751,40 @@ export default function TabSaludInfraestructura({ apiBase }) {
                       </td>
                       <td style={{ padding: '8px', fontSize: '0.76rem', maxWidth: '240px' }}>{item.observaciones || '—'}</td>
                       <td style={{ padding: '8px', textAlign: 'right' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setModalEqQuery('');
-                            setCompModalMode('equipos');
-                            setCisSearchQuery('');
-                            setSelectedCisList([]);
-                            setCisSugerencias({ equipos: [], inconsistencias: [] });
-                            setEditingComp({
-                              tipo: compTipo,
-                              id: idVal,
-                              titulo: `${item.clave || ''} ${titulo}`,
-                              id_estatus: item.own_estatus?.id_estatus || defaultEstatusId,
-                              observaciones: item.observaciones || '',
-                              cis_vinculados: item.cis_vinculados || [],
-                              equipos: item.equipos.map(e => ({
-                                id_equipo: e.id_equipo,
-                                no_inventario: e.no_inventario,
-                                descripcion: e.descripcion,
-                                marca: e.marca,
-                                modelo: e.modelo,
-                                es_critico: e.es_critico
-                              }))
-                            });
-                          }}
-                          className="est-btn-secondary"
-                        >
-                          Estatus y Equipos
-                        </button>
+                        {item.puede_editar ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModalEqQuery('');
+                              setCompModalMode('equipos');
+                              setCisSearchQuery('');
+                              setSelectedCisList([]);
+                              setCisSugerencias({ equipos: [], inconsistencias: [] });
+                              setEditingComp({
+                                tipo: compTipo,
+                                id: idVal,
+                                direccion: item.direccion || '',
+                                titulo: `${item.clave || ''} ${titulo}`,
+                                id_estatus: item.own_estatus?.id_estatus || defaultEstatusId,
+                                observaciones: item.observaciones || '',
+                                cis_vinculados: item.cis_vinculados || [],
+                                equipos: item.equipos.map(e => ({
+                                  id_equipo: e.id_equipo,
+                                  no_inventario: e.no_inventario,
+                                  descripcion: e.descripcion,
+                                  marca: e.marca,
+                                  modelo: e.modelo,
+                                  es_critico: e.es_critico
+                                }))
+                              });
+                            }}
+                            className="est-btn-secondary"
+                          >
+                            Estatus y Equipos
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Solo lectura</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -772,6 +880,118 @@ export default function TabSaludInfraestructura({ apiBase }) {
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 5: BITÁCORA DE CAMBIOS */}
+      {subTab === 'bitacora' && (
+        <div className="glass-card" style={{ padding: '20px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
+            <div className="est-search-box">
+              <Search size={15} />
+              <input
+                type="text"
+                placeholder="Filtrar por usuario..."
+                value={bitUser}
+                onChange={e => { setBitPage(1); setBitUser(e.target.value); }}
+              />
+            </div>
+            <select value={bitModulo} onChange={e => { setBitPage(1); setBitModulo(e.target.value); }} className="est-select">
+              <option value="">Todos los módulos</option>
+              <option value="EQUIPO">Equipos</option>
+              <option value="SM">Sistemas de Medición (SM)</option>
+              <option value="PN">Patrones Nacionales (PN)</option>
+              <option value="SERVICIO_CONDICION">Condiciones CIS</option>
+              <option value="ESTATUS_CATALOGO">Catálogo de Estatus</option>
+              <option value="USUARIO">Usuarios</option>
+              <option value="ESTRATEGIA_PROYECTO">Estrategia Proyectos</option>
+              <option value="ESTRATEGIA_CARTERA">Estrategia Cartera</option>
+              <option value="ESTRATEGIA_CONVENIO">Estrategia Convenios</option>
+            </select>
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
+                  <th style={{ padding: '8px' }}>Fecha</th>
+                  <th style={{ padding: '8px' }}>Usuario (Rol / Área)</th>
+                  <th style={{ padding: '8px' }}>Módulo</th>
+                  <th style={{ padding: '8px' }}>Acción</th>
+                  <th style={{ padding: '8px' }}>Entidad</th>
+                  <th style={{ padding: '8px' }}>Detalle</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(bitacoraData.registros || []).length === 0 ? (
+                  <tr><td colSpan={6} style={{ padding: '12px', opacity: 0.6 }}>Sin registros de cambios aún.</td></tr>
+                ) : (bitacoraData.registros || []).map(b => (
+                  <tr key={b.id_bitacora} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                    <td style={{ padding: '8px', whiteSpace: 'nowrap', fontFamily: 'monospace', fontSize: '0.75rem' }}>{b.fecha_hora}</td>
+                    <td style={{ padding: '8px' }}><strong>{b.username}</strong> ({b.rol}{b.division ? ` · ${b.division}` : ''})</td>
+                    <td style={{ padding: '8px' }}>{b.modulo}</td>
+                    <td style={{ padding: '8px', fontWeight: 600 }}>{b.accion}</td>
+                    <td style={{ padding: '8px', fontFamily: 'monospace' }}>{b.entidad_id}</td>
+                    <td style={{ padding: '8px', fontSize: '0.74rem', maxWidth: '300px', wordBreak: 'break-word' }}>{b.detalle_nuevo || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', fontSize: '0.8rem' }}>
+            <span>Total: <strong>{bitacoraData.total}</strong> eventos</span>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <button type="button" disabled={bitPage <= 1} onClick={() => setBitPage(p => Math.max(1, p - 1))} className="est-btn-secondary">Anterior</button>
+              <span>Página {bitPage}</span>
+              <button type="button" disabled={bitPage * 25 >= bitacoraData.total} onClick={() => setBitPage(p => p + 1)} className="est-btn-secondary">Siguiente</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 6: ADMINISTRACIÓN DE USUARIOS (SOLO ADMIN) */}
+      {subTab === 'usuarios' && isAdmin && (
+        <div className="glass-card" style={{ padding: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+            <h3 style={{ margin: 0, fontSize: '1rem' }}>Usuarios y Permisos por Área (3 dígitos o centena como 700)</h3>
+            <button
+              type="button"
+              onClick={() => setEditingUser({ isNew: true, username: '', nombre: '', password: '', rol: 'AREA', division: '', activo: true })}
+              className="est-btn-primary"
+            >
+              <Plus size={15} /> Nuevo Usuario
+            </button>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
+                  <th style={{ padding: '8px' }}>Usuario</th>
+                  <th style={{ padding: '8px' }}>Nombre</th>
+                  <th style={{ padding: '8px' }}>Rol</th>
+                  <th style={{ padding: '8px' }}>Área / División</th>
+                  <th style={{ padding: '8px' }}>Estado</th>
+                  <th style={{ padding: '8px', textAlign: 'right' }}>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {usersList.map(u => (
+                  <tr key={u.id_usuario} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                    <td style={{ padding: '8px', fontWeight: 700 }}>{u.username}</td>
+                    <td style={{ padding: '8px' }}>{u.nombre}</td>
+                    <td style={{ padding: '8px' }}>{u.rol}</td>
+                    <td style={{ padding: '8px' }}>{u.division || 'Todas / N/A'}</td>
+                    <td style={{ padding: '8px' }}>{u.activo ? 'Activo' : 'Inactivo'}</td>
+                    <td style={{ padding: '8px', textAlign: 'right', display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
+                      <button type="button" onClick={() => setEditingUser({ isNew: false, ...u })} className="est-btn-secondary">Editar</button>
+                      <button type="button" onClick={() => setResetPwdModal({ id_usuario: u.id_usuario, username: u.username, new_password: '' })} className="est-btn-secondary">Resetear Clave</button>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -1107,6 +1327,18 @@ export default function TabSaludInfraestructura({ apiBase }) {
               </div>
             )}
 
+            {compUsoAdvertencias.length > 0 && (
+              <div style={{ padding: '8px 10px', borderRadius: '6px', background: 'rgba(245,158,11,0.14)', border: '1px solid rgba(245,158,11,0.4)', color: '#b45309', fontSize: '0.74rem', marginBottom: '10px' }}>
+                <strong>Advertencia de equipo compartido con otra área (puedes continuar si estás de acuerdo):</strong>
+                <ul style={{ margin: '4px 0 0 16px' }}>
+                  {compUsoAdvertencias.slice(0, 6).map((adv, idx) => (
+                    <li key={idx}>Equipo #{adv.id_equipo} también está asignado en área <strong>{adv.otra_area}</strong> ({adv.sistema_tipo}: {adv.sistema_nombre})</li>
+                  ))}
+                  {compUsoAdvertencias.length > 6 && <li>...y {compUsoAdvertencias.length - 6} más.</li>}
+                </ul>
+              </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button type="button" onClick={() => setEditingComp(null)} className="est-btn-secondary">Cancelar</button>
               <button type="button" onClick={saveComposicion} className="est-btn-primary"><Save size={15} /> Guardar</button>
@@ -1196,10 +1428,130 @@ export default function TabSaludInfraestructura({ apiBase }) {
                   Contabilizar como problema en resumen
                 </label>
               </div>
+              <div>
+                <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Contraseña especial de catálogo (requerida)</label>
+                <input type="password" value={editingEstatus.estatus_password || ''} onChange={e => setEditingEstatus({ ...editingEstatus, estatus_password: e.target.value })} placeholder="Contraseña de catálogo de estatus..." className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+              </div>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button type="button" onClick={() => setEditingEstatus(null)} className="est-btn-secondary">Cancelar</button>
               <button type="button" onClick={saveEstatusCatalogo} className="est-btn-primary"><Save size={15} /> Guardar Estatus</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL USUARIO (ADMIN) */}
+      {editingUser && (
+        <div className="est-modal-backdrop">
+          <div className="est-modal-card" style={{ maxWidth: '480px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>{editingUser.isNew ? 'Nuevo Usuario' : `Editar Usuario: ${editingUser.username}`}</h3>
+              <button type="button" onClick={() => setEditingUser(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
+              {editingUser.isNew && (
+                <div>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Usuario (login)</label>
+                  <input type="text" value={editingUser.username} onChange={e => setEditingUser({ ...editingUser, username: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+                </div>
+              )}
+              <div>
+                <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Nombre completo</label>
+                <input type="text" value={editingUser.nombre} onChange={e => setEditingUser({ ...editingUser, nombre: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+              </div>
+              {editingUser.isNew && (
+                <div>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Contraseña inicial (mín. 6 caracteres)</label>
+                  <input type="password" value={editingUser.password} onChange={e => setEditingUser({ ...editingUser, password: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+                </div>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Rol</label>
+                  <select value={editingUser.rol} onChange={e => setEditingUser({ ...editingUser, rol: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }}>
+                    <option value="AREA">AREA (Edita su área/descendientes)</option>
+                    <option value="ADMIN">ADMIN (Control total)</option>
+                    <option value="CONSULTA">CONSULTA (Solo lectura)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Área (ej. 730 o 700)</label>
+                  <input type="text" value={editingUser.division || ''} onChange={e => setEditingUser({ ...editingUser, division: e.target.value })} placeholder="Ej. 410 o 700" className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+                </div>
+              </div>
+              {!editingUser.isNew && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem' }}>
+                  <input type="checkbox" checked={editingUser.activo} onChange={e => setEditingUser({ ...editingUser, activo: e.target.checked })} />
+                  Usuario activo
+                </label>
+              )}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button type="button" onClick={() => setEditingUser(null)} className="est-btn-secondary">Cancelar</button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const isNew = editingUser.isNew;
+                  const url = isNew ? `${apiBase}/auth/users` : `${apiBase}/auth/users/${editingUser.id_usuario}`;
+                  const res = await fetch(url, {
+                    method: isNew ? 'POST' : 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(editingUser)
+                  });
+                  const d = await res.json();
+                  if (res.ok && d.success) {
+                    setEditingUser(null);
+                    showToast('Usuario guardado');
+                    fetchUsers();
+                  } else {
+                    setError(d.error || 'Error guardando usuario');
+                  }
+                }}
+                className="est-btn-primary"
+              >
+                <Save size={15} /> Guardar Usuario
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL RESETEAR CONTRASEÑA (ADMIN) */}
+      {resetPwdModal && (
+        <div className="est-modal-backdrop">
+          <div className="est-modal-card" style={{ maxWidth: '400px' }}>
+            <h3 style={{ margin: '0 0 10px 0', fontSize: '1.05rem' }}>Resetear contraseña: {resetPwdModal.username}</h3>
+            <input
+              type="password"
+              placeholder="Nueva contraseña (mín. 6 caracteres)"
+              value={resetPwdModal.new_password}
+              onChange={e => setResetPwdModal({ ...resetPwdModal, new_password: e.target.value })}
+              className="est-select"
+              style={{ width: '100%', marginBottom: '14px' }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button type="button" onClick={() => setResetPwdModal(null)} className="est-btn-secondary">Cancelar</button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await fetch(`${apiBase}/auth/users/${resetPwdModal.id_usuario}/reset-password`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ new_password: resetPwdModal.new_password })
+                  });
+                  const d = await res.json();
+                  if (res.ok && d.success) {
+                    setResetPwdModal(null);
+                    showToast('Contraseña restablecida');
+                  } else {
+                    setError(d.error || 'Error restableciendo contraseña');
+                  }
+                }}
+                className="est-btn-primary"
+              >
+                <Save size={15} /> Restablecer
+              </button>
             </div>
           </div>
         </div>

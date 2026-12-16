@@ -5,10 +5,12 @@ en el esquema [Estrategia].
 """
 import os
 import io
+import hmac
 import collections
 from flask import Blueprint, jsonify, request
 import pyodbc
 import openpyxl
+from auth import get_current_user, get_estatus_admin_key, user_can_edit_division, registrar_bitacora
 
 DEFAULT_EQUIPOS_EXCEL = os.path.abspath(
     os.path.join(os.path.dirname(__file__), '..', 'Equipos costeo.xlsx')
@@ -461,9 +463,15 @@ def create_salud_blueprint(dm, sql_conn):
 
     @bp.route('/estatus', methods=['POST'])
     def create_estatus():
+        user = get_current_user()
+        if not user or user.get('rol') != 'ADMIN':
+            return jsonify({'success': False, 'error': 'Solo un administrador puede modificar el catálogo de estatus'}), 403
         try:
             est_schema = get_est_schema()
             data = request.get_json(silent=True) or {}
+            estatus_pwd = str(data.get('estatus_password') or '')
+            if not hmac.compare_digest(estatus_pwd, get_estatus_admin_key()):
+                return jsonify({'success': False, 'error': 'Contraseña especial de catálogo de estatus incorrecta'}), 403
             codigo = (data.get('codigo') or '').strip().upper()
             nombre = (data.get('nombre') or '').strip()
             color_hex = (data.get('color_hex') or '#64748b').strip()
@@ -478,6 +486,7 @@ def create_salud_blueprint(dm, sql_conn):
                 INSERT INTO [{est_schema}].[tcEstatusOperativo] (Codigo, Nombre, ColorHex, EsProblema, Orden, Activo)
                 VALUES (?, ?, ?, ?, ?, 1)
             """, (codigo, nombre, color_hex, es_problema, orden))
+            registrar_bitacora(conn, est_schema, user, 'ESTATUS_CATALOGO', codigo, 'CREAR', None, {'nombre': nombre, 'es_problema': bool(es_problema)})
             conn.commit()
             conn.close()
             return jsonify({'success': True})
@@ -486,9 +495,15 @@ def create_salud_blueprint(dm, sql_conn):
 
     @bp.route('/estatus/<int:id_estatus>', methods=['PUT'])
     def update_estatus(id_estatus):
+        user = get_current_user()
+        if not user or user.get('rol') != 'ADMIN':
+            return jsonify({'success': False, 'error': 'Solo un administrador puede modificar el catálogo de estatus'}), 403
         try:
             est_schema = get_est_schema()
             data = request.get_json(silent=True) or {}
+            estatus_pwd = str(data.get('estatus_password') or '')
+            if not hmac.compare_digest(estatus_pwd, get_estatus_admin_key()):
+                return jsonify({'success': False, 'error': 'Contraseña especial de catálogo de estatus incorrecta'}), 403
             nombre = (data.get('nombre') or '').strip()
             color_hex = (data.get('color_hex') or '#64748b').strip()
             es_problema = 1 if data.get('es_problema', False) else 0
@@ -502,6 +517,7 @@ def create_salud_blueprint(dm, sql_conn):
                 SET Nombre = ?, ColorHex = ?, EsProblema = ?, Orden = ?, Activo = ?
                 WHERE IdEstatus = ?
             """, (nombre, color_hex, es_problema, orden, activo, id_estatus))
+            registrar_bitacora(conn, est_schema, user, 'ESTATUS_CATALOGO', id_estatus, 'ACTUALIZAR', None, {'nombre': nombre, 'es_problema': bool(es_problema)})
             conn.commit()
             conn.close()
             return jsonify({'success': True})
@@ -617,6 +633,9 @@ def create_salud_blueprint(dm, sql_conn):
 
     @bp.route('/equipos', methods=['POST'])
     def create_equipo():
+        user = get_current_user()
+        if not user or user.get('rol') not in ('ADMIN', 'AREA'):
+            return jsonify({'success': False, 'error': 'No tiene permisos de edición'}), 403
         try:
             est_schema = get_est_schema()
             data = request.get_json(silent=True) or {}
@@ -633,6 +652,7 @@ def create_salud_blueprint(dm, sql_conn):
                 cursor.execute(f"SELECT ISNULL(MAX(IdEquipo), 0) + 1 FROM [{est_schema}].[tcEquipos]")
                 id_equipo = int(cursor.fetchone()[0])
 
+            usuario = user.get('username', 'admin')
             cursor.execute(f"""
                 INSERT INTO [{est_schema}].[tcEquipos]
                 (IdEquipo, NoInventario, Descripcion, Marca, Modelo, NumeroSerie, IdResguardoPersona, NombreResguardo, IdEstatus, Observaciones, Activo, Usuario)
@@ -648,8 +668,9 @@ def create_salud_blueprint(dm, sql_conn):
                 (data.get('nombre_resguardo') or '').strip(),
                 int(data['id_estatus']),
                 (data.get('observaciones') or '').strip(),
-                (data.get('usuario') or 'administrador').strip()
+                usuario
             ))
+            registrar_bitacora(conn, est_schema, user, 'EQUIPO', id_equipo, 'CREAR', None, {'descripcion': descripcion, 'id_estatus': int(data['id_estatus'])})
             conn.commit()
             conn.close()
             return jsonify({'success': True, 'id_equipo': id_equipo})
@@ -658,9 +679,13 @@ def create_salud_blueprint(dm, sql_conn):
 
     @bp.route('/equipos/<int:id_equipo>', methods=['PUT'])
     def update_equipo(id_equipo):
+        user = get_current_user()
+        if not user or user.get('rol') not in ('ADMIN', 'AREA'):
+            return jsonify({'success': False, 'error': 'No tiene permisos de edición'}), 403
         try:
             est_schema = get_est_schema()
             data = request.get_json(silent=True) or {}
+            usuario = user.get('username', 'admin')
             conn = get_conn()
             cursor = conn.cursor()
             cursor.execute(f"""
@@ -679,9 +704,12 @@ def create_salud_blueprint(dm, sql_conn):
                 (data.get('nombre_resguardo') or '').strip(),
                 int(data['id_estatus']),
                 (data.get('observaciones') or '').strip(),
-                (data.get('usuario') or 'administrador').strip(),
+                usuario,
                 id_equipo
             ))
+            registrar_bitacora(conn, est_schema, user, 'EQUIPO', id_equipo, 'ACTUALIZAR', None, {
+                'id_estatus': int(data['id_estatus']), 'observaciones': (data.get('observaciones') or '').strip()
+            })
             conn.commit()
             conn.close()
             return jsonify({'success': True, 'id_equipo': id_equipo})
@@ -725,12 +753,15 @@ def create_salud_blueprint(dm, sql_conn):
                     except Exception:
                         pass
 
+            user = get_current_user()
             sistemas = [
                 {
                     'id_sm': sid,
                     'clave': info['meta'].get('clave', ''),
                     'descripcion': info['meta'].get('descripcion', ''),
                     'direccion': info['meta'].get('direccion', ''),
+                    'nombre_direccion': dm.excel_divisiones_map.get(str(info['meta'].get('direccion', '')).strip(), ''),
+                    'puede_editar': user_can_edit_division(user, info['meta'].get('direccion', '')),
                     'own_estatus': info['own_estatus'],
                     'effective_estatus': info['effective_estatus'],
                     'observaciones': info['observaciones'],
@@ -746,13 +777,18 @@ def create_salud_blueprint(dm, sql_conn):
 
     @bp.route('/sistemas/<int:id_sm>/estado', methods=['POST'])
     def save_sistema_estado(id_sm):
+        user = get_current_user()
+        sm_meta = next((s for s in dm.sistemas_maestros if int(s['id']) == id_sm), None)
+        sm_div = sm_meta.get('direccion', '') if sm_meta else ''
+        if not user_can_edit_division(user, sm_div):
+            return jsonify({'success': False, 'error': f"Sin permiso para modificar SM del área '{sm_div or 'Sin área'}'"}), 403
         try:
             est_schema = get_est_schema()
             data = request.get_json(silent=True) or {}
             id_estatus = int(data['id_estatus'])
             observaciones = (data.get('observaciones') or '').strip()
             equipos = data.get('equipos') or []
-            usuario = (data.get('usuario') or 'administrador').strip()
+            usuario = user.get('username', 'admin')
 
             conn = get_conn()
             cursor = conn.cursor()
@@ -772,6 +808,9 @@ def create_salud_blueprint(dm, sql_conn):
                     VALUES (?, ?, ?, ?)
                 """, (id_sm, eid, crit, usuario))
 
+            registrar_bitacora(conn, est_schema, user, 'SM', id_sm, 'ACTUALIZAR', None, {
+                'id_estatus': id_estatus, 'equipos_count': len(equipos), 'observaciones': observaciones[:200]
+            })
             conn.commit()
             conn.close()
             return jsonify({'success': True, 'id_sm': id_sm})
@@ -794,12 +833,15 @@ def create_salud_blueprint(dm, sql_conn):
                     if pid is not None:
                         pn_to_cis[int(pid)].append(cis)
 
+            user = get_current_user()
             patrones = [
                 {
                     'id_patron': pid,
                     'clave': info['meta'].get('clave', ''),
                     'nombre': info['meta'].get('nombre', ''),
                     'direccion': info['meta'].get('direccion', ''),
+                    'nombre_direccion': dm.excel_divisiones_map.get(str(info['meta'].get('direccion', '')).strip(), ''),
+                    'puede_editar': user_can_edit_division(user, info['meta'].get('direccion', '')),
                     'own_estatus': info['own_estatus'],
                     'effective_estatus': info['effective_estatus'],
                     'observaciones': info['observaciones'],
@@ -815,13 +857,18 @@ def create_salud_blueprint(dm, sql_conn):
 
     @bp.route('/patrones/<int:id_pn>/estado', methods=['POST'])
     def save_patron_estado(id_pn):
+        user = get_current_user()
+        pn_meta = next((p for p in dm.patrones_maestros if int(p['id']) == id_pn), None)
+        pn_div = pn_meta.get('direccion', '') if pn_meta else ''
+        if not user_can_edit_division(user, pn_div):
+            return jsonify({'success': False, 'error': f"Sin permiso para modificar PN del área '{pn_div or 'Sin área'}'"}), 403
         try:
             est_schema = get_est_schema()
             data = request.get_json(silent=True) or {}
             id_estatus = int(data['id_estatus'])
             observaciones = (data.get('observaciones') or '').strip()
             equipos = data.get('equipos') or []
-            usuario = (data.get('usuario') or 'administrador').strip()
+            usuario = user.get('username', 'admin')
 
             conn = get_conn()
             cursor = conn.cursor()
@@ -841,6 +888,9 @@ def create_salud_blueprint(dm, sql_conn):
                     VALUES (?, ?, ?, ?)
                 """, (id_pn, eid, crit, usuario))
 
+            registrar_bitacora(conn, est_schema, user, 'PN', id_pn, 'ACTUALIZAR', None, {
+                'id_estatus': id_estatus, 'equipos_count': len(equipos), 'observaciones': observaciones[:200]
+            })
             conn.commit()
             conn.close()
             return jsonify({'success': True, 'id_patron': id_pn})
@@ -873,10 +923,14 @@ def create_salud_blueprint(dm, sql_conn):
 
     @bp.route('/servicios-condicion', methods=['POST'])
     def save_servicio_condicion():
+        user = get_current_user()
         try:
             est_schema = get_est_schema()
             data = request.get_json(silent=True) or {}
             cis = (data.get('cis') or '').strip()
+            div_cis = cis.split('-')[0].strip() if cis else ''
+            if not user_can_edit_division(user, div_cis):
+                return jsonify({'success': False, 'error': f"Sin permiso para editar condiciones del área '{div_cis}'"}), 403
             origen_tipo = (data.get('origen_tipo') or 'GENERAL').upper()
             origen_id = int(data.get('origen_id') or 0)
             estatus_serv = (data.get('estatus_servicio') or 'CON_CONDICION').upper()
@@ -888,7 +942,7 @@ def create_salud_blueprint(dm, sql_conn):
             tiempo = 1 if data.get('incremento_tiempo') else 0
             otra = (data.get('otra_condicion') or '').strip()
             obs = (data.get('observaciones') or '').strip()
-            usuario = (data.get('usuario') or 'administrador').strip()
+            usuario = user.get('username', 'admin')
 
             conn = get_conn()
             cursor = conn.cursor()
@@ -909,6 +963,10 @@ def create_salud_blueprint(dm, sql_conn):
                 estatus_serv, sust, incert, tiempo, otra, obs, usuario,
                 cis, origen_tipo, origen_id, estatus_serv, sust, incert, tiempo, otra, obs, usuario
             ))
+            registrar_bitacora(conn, est_schema, user, 'SERVICIO_CONDICION', cis, 'ACTUALIZAR', None, {
+                'estatus_servicio': estatus_serv, 'por_sustitucion': bool(sust),
+                'aumento_incertidumbre': bool(incert), 'incremento_tiempo': bool(tiempo)
+            })
             conn.commit()
             conn.close()
             return jsonify({'success': True, 'cis': cis})
@@ -1193,5 +1251,123 @@ def create_salud_blueprint(dm, sql_conn):
             return jsonify({'success': True, 'stats': stats})
         except Exception as e:
             return jsonify({'success': False, 'error': str(e)}), 500
+
+    # --------------------------------------------------------------------------
+    # ADVERTENCIA DE EQUIPOS COMPARTIDOS ENTRE ÁREAS Y BITÁCORA DE CAMBIOS
+    # --------------------------------------------------------------------------
+    @bp.route('/equipos/uso-areas', methods=['POST'])
+    def check_equipos_uso_otras_areas():
+        """
+        Indica si los equipos seleccionados ya son utilizados por SM o PN de otra área.
+        Solo informativo (no bloquea).
+        """
+        try:
+            est_schema = get_est_schema()
+            data = request.get_json(silent=True) or {}
+            equipos_ids = [int(x) for x in (data.get('equipos_ids') or []) if str(x).isdigit()]
+            target_div = str(data.get('target_division') or '').strip()
+            target_tipo = str(data.get('target_tipo') or '').upper()
+            target_id = data.get('target_id')
+
+            if not equipos_ids:
+                return jsonify({'advertencias': []})
+
+            sm_lookup = {int(s['id']): s for s in dm.sistemas_maestros}
+            pn_lookup = {int(p['id']): p for p in dm.patrones_maestros}
+
+            conn = get_conn()
+            cursor = conn.cursor()
+            placeholders = ",".join("?" * len(equipos_ids))
+
+            advertencias = []
+            cursor.execute(f"SELECT IdEquipo, IdtdSistemasReferencia FROM [{est_schema}].[trSistemaEquipo] WHERE IdEquipo IN ({placeholders})", equipos_ids)
+            for eid, sid in cursor.fetchall():
+                eid, sid = int(eid), int(sid)
+                if target_tipo == 'SM' and target_id is not None and sid == int(target_id):
+                    continue
+                meta = sm_lookup.get(sid, {})
+                other_div = str(meta.get('direccion') or '').strip()
+                if other_div and other_div != target_div:
+                    advertencias.append({
+                        'id_equipo': eid,
+                        'otra_area': other_div,
+                        'sistema_tipo': 'SM',
+                        'sistema_nombre': meta.get('descripcion', f'SM #{sid}')
+                    })
+
+            cursor.execute(f"SELECT IdEquipo, IdPatron FROM [{est_schema}].[trPatronEquipo] WHERE IdEquipo IN ({placeholders})", equipos_ids)
+            for eid, pid in cursor.fetchall():
+                eid, pid = int(eid), int(pid)
+                if target_tipo == 'PN' and target_id is not None and pid == int(target_id):
+                    continue
+                meta = pn_lookup.get(pid, {})
+                other_div = str(meta.get('direccion') or '').strip()
+                if other_div and other_div != target_div:
+                    advertencias.append({
+                        'id_equipo': eid,
+                        'otra_area': other_div,
+                        'sistema_tipo': 'PN',
+                        'sistema_nombre': f"{meta.get('clave', '')} {meta.get('nombre', '')}".strip()
+                    })
+
+            conn.close()
+            return jsonify({'advertencias': advertencias})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
+    @bp.route('/bitacora', methods=['GET'])
+    def get_bitacora_cambios():
+        """Consulta paginada de la bitácora de cambios en BD."""
+        try:
+            est_schema = get_est_schema()
+            modulo = (request.args.get('modulo') or '').strip()
+            username = (request.args.get('username') or '').strip()
+            page = max(1, request.args.get('page', default=1, type=int))
+            page_size = min(100, max(5, request.args.get('page_size', default=30, type=int)))
+            offset = (page - 1) * page_size
+
+            where = ["1=1"]
+            params = []
+            if modulo:
+                where.append("Modulo = ?")
+                params.append(modulo)
+            if username:
+                where.append("Username LIKE ?")
+                params.append(f"%{username}%")
+            where_sql = " AND ".join(where)
+
+            conn = get_conn()
+            cursor = conn.cursor()
+            cursor.execute(f"SELECT COUNT(*) FROM [{est_schema}].[thBitacoraCambios] WHERE {where_sql}", params)
+            total = int(cursor.fetchone()[0])
+
+            cursor.execute(f"""
+                SELECT IdBitacora, FechaHora, Username, ISNULL(Rol, ''), ISNULL(DivisionUsuario, ''),
+                       Modulo, EntidadId, Accion, ISNULL(DetalleAnterior, ''), ISNULL(DetalleNuevo, '')
+                FROM [{est_schema}].[thBitacoraCambios]
+                WHERE {where_sql}
+                ORDER BY IdBitacora DESC
+                OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+            """, params + [offset, page_size])
+
+            items = [
+                {
+                    'id_bitacora': int(r[0]),
+                    'fecha_hora': r[1].strftime('%Y-%m-%d %H:%M:%S') if hasattr(r[1], 'strftime') else str(r[1]),
+                    'username': r[2],
+                    'rol': r[3],
+                    'division': r[4],
+                    'modulo': r[5],
+                    'entidad_id': r[6],
+                    'accion': r[7],
+                    'detalle_anterior': r[8],
+                    'detalle_nuevo': r[9]
+                }
+                for r in cursor.fetchall()
+            ]
+            conn.close()
+            return jsonify({'total': total, 'page': page, 'page_size': page_size, 'registros': items})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
 
     return bp
