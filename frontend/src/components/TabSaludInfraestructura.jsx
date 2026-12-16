@@ -18,11 +18,13 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
   const [patronesEstado, setPatronesEstado] = useState([]);
   const [serviciosAfectados, setServiciosAfectados] = useState([]);
 
-  // Inventario paginado de equipos
+  // Inventario paginado de equipos y accesorios/refacciones
   const [equiposPageData, setEquiposPageData] = useState({ total: 0, page: 1, page_size: 20, equipos: [] });
+  const [eqTipoFiltro, setEqTipoFiltro] = useState('EQUIPO'); // 'EQUIPO' | 'ACCESORIO_REFACCION'
   const [eqSearch, setEqSearch] = useState('');
   const [eqEstatusFiltro, setEqEstatusFiltro] = useState('');
   const [eqPage, setEqPage] = useState(1);
+  const [modalEqTipoFiltro, setModalEqTipoFiltro] = useState('TODOS'); // 'TODOS' | 'EQUIPO' | 'ACCESORIO_REFACCION'
 
   // Composición SM / PN
   const [compTipo, setCompTipo] = useState('SM'); // SM | PN
@@ -109,7 +111,7 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
 
   const fetchEquipos = useCallback(async () => {
     try {
-      const params = new URLSearchParams({ page: eqPage, page_size: 20 });
+      const params = new URLSearchParams({ page: eqPage, page_size: 20, tipo_elemento: eqTipoFiltro });
       if (eqSearch.trim()) params.set('search', eqSearch.trim());
       if (eqEstatusFiltro) params.set('estatus_id', eqEstatusFiltro);
       const res = await fetch(`${apiBase}/salud/equipos?${params.toString()}`);
@@ -117,7 +119,7 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
     } catch (e) {
       setError(e.message);
     }
-  }, [apiBase, eqPage, eqSearch, eqEstatusFiltro]);
+  }, [apiBase, eqPage, eqSearch, eqEstatusFiltro, eqTipoFiltro]);
 
   useEffect(() => {
     fetchCore();
@@ -138,6 +140,7 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
       try {
         const params = new URLSearchParams({ page: 1, page_size: 20 });
         if (modalEqQuery.trim()) params.set('search', modalEqQuery.trim());
+        if (modalEqTipoFiltro !== 'TODOS') params.set('tipo_elemento', modalEqTipoFiltro);
         const res = await fetch(`${apiBase}/salud/equipos?${params.toString()}`);
         if (res.ok) {
           const data = await res.json();
@@ -149,7 +152,7 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [apiBase, editingComp, modalEqQuery]);
+  }, [apiBase, editingComp, modalEqQuery, modalEqTipoFiltro]);
 
   // Búsqueda asíncrona de CIS con equipos en costeo
   useEffect(() => {
@@ -267,7 +270,8 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
       const data = await res.json();
       if (res.ok && data.success) {
         setEditingEquipo(null);
-        showToast(isNew ? 'Equipo registrado' : 'Equipo actualizado');
+        const isAcc = editingEquipo.tipo_elemento === 'ACCESORIO_REFACCION';
+        showToast(isNew ? (isAcc ? 'Accesorio/Refacción registrado' : 'Equipo registrado') : (isAcc ? 'Accesorio/Refacción actualizado' : 'Equipo actualizado'));
         fetchEquipos();
         fetchCore();
       } else {
@@ -416,7 +420,7 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {[
             { id: 'resumen', label: 'Resumen Gerencial', icon: Activity },
-            { id: 'equipos', label: `Equipos (${equiposPageData.total})`, icon: Wrench },
+            { id: 'equipos', label: 'Equipos y Accesorios', icon: Wrench },
             { id: 'composicion', label: 'Composición SM & PN', icon: Layers },
             { id: 'servicios', label: `Servicios Afectados (${serviciosAfectados.length})`, icon: AlertTriangle },
             { id: 'bitacora', label: 'Bitácora', icon: History },
@@ -585,12 +589,34 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
       {/* SUBTAB 2: INVENTARIO PAGINADO DE EQUIPOS */}
       {subTab === 'equipos' && (
         <div className="glass-card" style={{ padding: '20px' }}>
+          {/* Pestañas internas para no saturar la barra superior */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px', paddingBottom: '12px', borderBottom: '1px solid var(--border-color)' }}>
+            <button
+              type="button"
+              onClick={() => { setEqPage(1); setEqTipoFiltro('EQUIPO'); }}
+              className={`est-tab-btn ${eqTipoFiltro === 'EQUIPO' ? 'active' : ''}`}
+            >
+              <Wrench size={15} />
+              Equipos Inventariados
+            </button>
+            <button
+              type="button"
+              onClick={() => { setEqPage(1); setEqTipoFiltro('ACCESORIO_REFACCION'); }}
+              className={`est-tab-btn ${eqTipoFiltro === 'ACCESORIO_REFACCION' ? 'active' : ''}`}
+            >
+              <Layers size={15} />
+              Accesorios y Refacciones
+            </button>
+          </div>
+
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px', alignItems: 'center' }}>
             <div className="est-search-box">
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Buscar por No. Inventario, ID, descripción, marca, modelo, serie..."
+                placeholder={eqTipoFiltro === 'ACCESORIO_REFACCION'
+                  ? 'Buscar por Clave AR, descripción, marca, modelo, serie...'
+                  : 'Buscar por No. Inventario, ID, descripción, marca, modelo, serie...'}
                 value={eqSearch}
                 onChange={e => { setEqPage(1); setEqSearch(e.target.value); }}
               />
@@ -601,24 +627,26 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
                 <option key={est.id_estatus} value={est.id_estatus}>{est.nombre}</option>
               ))}
             </select>
-            <button
-              type="button"
-              onClick={handleSyncEquiposExcel}
-              className="est-btn-secondary"
-              disabled={loading}
-            >
-              Sincronizar Equipos Excel
-            </button>
+            {eqTipoFiltro === 'EQUIPO' && (
+              <button
+                type="button"
+                onClick={handleSyncEquiposExcel}
+                className="est-btn-secondary"
+                disabled={loading}
+              >
+                Sincronizar Equipos Excel
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setEditingEquipo({
-                isNew: true, id_equipo: '', no_inventario: '', descripcion: '', marca: '', modelo: '',
+                isNew: true, id_equipo: '', no_inventario: '', tipo_elemento: eqTipoFiltro, descripcion: '', marca: '', modelo: '',
                 numero_serie: '', id_resguardo: '', nombre_resguardo: '',
                 id_estatus: defaultEstatusId, observaciones: ''
               })}
               className="est-btn-primary"
             >
-              <Plus size={15} /> Nuevo Equipo
+              <Plus size={15} /> {eqTipoFiltro === 'ACCESORIO_REFACCION' ? 'Nuevo Accesorio / Refacción' : 'Nuevo Equipo'}
             </button>
           </div>
 
@@ -626,7 +654,7 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px' }}>No. Inventario / ID</th>
+                  <th style={{ padding: '8px' }}>{eqTipoFiltro === 'ACCESORIO_REFACCION' ? 'Clave Distintiva' : 'No. Inventario / ID'}</th>
                   <th style={{ padding: '8px' }}>Descripción</th>
                   <th style={{ padding: '8px' }}>Marca / Modelo</th>
                   <th style={{ padding: '8px' }}>Serie</th>
@@ -637,41 +665,60 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
                 </tr>
               </thead>
               <tbody>
-                {(equiposPageData.equipos || []).map(eq => (
-                  <tr key={eq.id_equipo} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                    <td style={{ padding: '8px', fontWeight: 700, fontFamily: 'monospace', fontSize: '0.78rem' }}>
-                      {eq.no_inventario || `#${eq.id_equipo}`}
-                    </td>
-                    <td style={{ padding: '8px', maxWidth: '280px' }}>
-                      <div>{eq.descripcion}</div>
-                      {eq.observaciones && <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>{eq.observaciones}</div>}
-                    </td>
-                    <td style={{ padding: '8px' }}>{eq.marca} {eq.modelo}</td>
-                    <td style={{ padding: '8px', fontFamily: 'monospace', fontSize: '0.78rem' }}>{eq.numero_serie}</td>
-                    <td style={{ padding: '8px', fontSize: '0.78rem' }}>
-                      {eq.id_resguardo ? `#${eq.id_resguardo} ` : ''}{eq.nombre_resguardo || '—'}
-                    </td>
-                    <td style={{ padding: '8px' }}>
-                      {renderEstatusBadge({ nombre: eq.estatus_nombre, color_hex: eq.estatus_color })}
-                    </td>
-                    <td style={{ padding: '8px', fontSize: '0.74rem' }}>
-                      {eq.sistemas_asignados.map((s, i) => <div key={`s-${i}`}>&bull; SM: {s.nombre}</div>)}
-                      {eq.patrones_asignados.map((p, i) => <div key={`p-${i}`}>&bull; PN: {p.clave}</div>)}
-                      {eq.sistemas_asignados.length === 0 && eq.patrones_asignados.length === 0 && <span style={{ opacity: 0.5 }}>Sin asignar</span>}
-                    </td>
-                    <td style={{ padding: '8px', textAlign: 'right' }}>
-                      <button type="button" onClick={() => setEditingEquipo({ isNew: false, ...eq })} className="est-btn-secondary">
-                        Editar
-                      </button>
+                {(equiposPageData.equipos || []).length === 0 ? (
+                  <tr>
+                    <td colSpan={8} style={{ padding: '18px', textAlign: 'center', opacity: 0.65 }}>
+                      {eqTipoFiltro === 'ACCESORIO_REFACCION'
+                        ? 'No hay accesorios o refacciones registrados con los filtros actuales.'
+                        : 'No se encontraron equipos con los filtros actuales.'}
                     </td>
                   </tr>
-                ))}
+                ) : (equiposPageData.equipos || []).map(eq => {
+                  const isAcc = eq.tipo_elemento === 'ACCESORIO_REFACCION';
+                  const claveVisual = eq.no_inventario || (isAcc ? `AR-${String(eq.id_equipo).padStart(4, '0')}` : `#${eq.id_equipo}`);
+                  return (
+                    <tr key={eq.id_equipo} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                      <td style={{ padding: '8px', fontWeight: 700, fontFamily: 'monospace', fontSize: '0.78rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span>{claveVisual}</span>
+                          {isAcc && (
+                            <span style={{ fontFamily: 'sans-serif', fontSize: '0.67rem', padding: '1px 6px', borderRadius: '999px', background: 'rgba(124, 58, 237, 0.14)', color: '#7c3aed', border: '1px solid rgba(124, 58, 237, 0.3)', fontWeight: 700 }}>
+                              Acc./Ref.
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td style={{ padding: '8px', maxWidth: '280px' }}>
+                        <div>{eq.descripcion}</div>
+                        {eq.observaciones && <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>{eq.observaciones}</div>}
+                      </td>
+                      <td style={{ padding: '8px' }}>{[eq.marca, eq.modelo].filter(Boolean).join(' ') || '—'}</td>
+                      <td style={{ padding: '8px', fontFamily: 'monospace', fontSize: '0.78rem' }}>{eq.numero_serie || '—'}</td>
+                      <td style={{ padding: '8px', fontSize: '0.78rem' }}>
+                        {eq.id_resguardo ? `#${eq.id_resguardo} ` : ''}{eq.nombre_resguardo || '—'}
+                      </td>
+                      <td style={{ padding: '8px' }}>
+                        {renderEstatusBadge({ nombre: eq.estatus_nombre, color_hex: eq.estatus_color })}
+                      </td>
+                      <td style={{ padding: '8px', fontSize: '0.74rem' }}>
+                        {eq.sistemas_asignados.map((s, i) => <div key={`s-${i}`}>&bull; SM: {s.nombre}</div>)}
+                        {eq.patrones_asignados.map((p, i) => <div key={`p-${i}`}>&bull; PN: {p.clave}</div>)}
+                        {eq.sistemas_asignados.length === 0 && eq.patrones_asignados.length === 0 && <span style={{ opacity: 0.5 }}>Sin asignar</span>}
+                      </td>
+                      <td style={{ padding: '8px', textAlign: 'right' }}>
+                        <button type="button" onClick={() => setEditingEquipo({ isNew: false, tipo_elemento: 'EQUIPO', ...eq })} className="est-btn-secondary">
+                          Editar
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', fontSize: '0.8rem' }}>
-            <span>Total: <strong>{equiposPageData.total}</strong> equipos</span>
+            <span>Total: <strong>{equiposPageData.total}</strong> {eqTipoFiltro === 'ACCESORIO_REFACCION' ? 'accesorios y refacciones' : 'equipos'}</span>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
               <button type="button" disabled={eqPage <= 1} onClick={() => setEqPage(p => Math.max(1, p - 1))} className="est-btn-secondary">Anterior</button>
               <span>Página {eqPage}</span>
@@ -745,9 +792,55 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
                         )}
                       </td>
                       <td style={{ padding: '8px', fontSize: '0.76rem' }}>
-                        {item.equipos.length === 0 ? <span style={{ opacity: 0.5 }}>0 equipos</span> : item.equipos.map((e, i) => (
-                          <div key={i}>&bull; #{e.id_equipo} {e.descripcion}</div>
-                        ))}
+                        {item.equipos.length === 0 ? (
+                          <span style={{ opacity: 0.5 }}>0 equipos</span>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            {item.equipos.map((e, i) => {
+                              const isAcc = e.tipo_elemento === 'ACCESORIO_REFACCION';
+                              const accentColor = e.estatus?.color_hex || (isAcc ? '#7c3aed' : '#2563eb');
+                              const marcaModelo = [e.marca, e.modelo].filter(Boolean).join(' ');
+                              const textoEquipo = [e.descripcion, marcaModelo].filter(Boolean).join(' · ');
+                              const claveBadge = e.no_inventario || (isAcc ? `AR-${String(e.id_equipo).padStart(4, '0')}` : 'Sin inv.');
+                              return (
+                                <div
+                                  key={e.id_equipo ?? i}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                    padding: '3px 7px',
+                                    borderRadius: '6px',
+                                    borderLeft: `3px solid ${accentColor}`,
+                                    background: `${accentColor}12`
+                                  }}
+                                  title={e.estatus?.nombre ? `Estatus: ${e.estatus.nombre}` : undefined}
+                                >
+                                  <span
+                                    style={{
+                                      fontFamily: 'monospace',
+                                      fontWeight: 700,
+                                      fontSize: '0.72rem',
+                                      padding: '1px 6px',
+                                      borderRadius: '999px',
+                                      background: `${accentColor}22`,
+                                      color: accentColor,
+                                      whiteSpace: 'nowrap'
+                                    }}
+                                  >
+                                    {claveBadge}
+                                  </span>
+                                  {isAcc && (
+                                    <span style={{ fontSize: '0.65rem', padding: '1px 5px', borderRadius: '999px', background: 'rgba(124, 58, 237, 0.14)', color: '#7c3aed', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                                      Acc./Ref.
+                                    </span>
+                                  )}
+                                  <span>{textoEquipo}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </td>
                       <td style={{ padding: '8px', fontSize: '0.76rem', maxWidth: '240px' }}>{item.observaciones || '—'}</td>
                       <td style={{ padding: '8px', textAlign: 'right' }}>
@@ -771,6 +864,7 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
                                 equipos: item.equipos.map(e => ({
                                   id_equipo: e.id_equipo,
                                   no_inventario: e.no_inventario,
+                                  tipo_elemento: e.tipo_elemento || 'EQUIPO',
                                   descripcion: e.descripcion,
                                   marca: e.marca,
                                   modelo: e.modelo,
@@ -1003,13 +1097,38 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
         <div className="est-modal-backdrop">
           <div className="est-modal-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>{editingEquipo.isNew ? 'Nuevo Equipo' : `Equipo #${editingEquipo.id_equipo}`}</h3>
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
+                {editingEquipo.isNew
+                  ? (editingEquipo.tipo_elemento === 'ACCESORIO_REFACCION' ? 'Nuevo Accesorio / Refacción' : 'Nuevo Equipo')
+                  : `${editingEquipo.tipo_elemento === 'ACCESORIO_REFACCION' ? 'Accesorio / Refacción' : 'Equipo'} #${editingEquipo.id_equipo}`}
+              </h3>
               <button type="button" onClick={() => setEditingEquipo(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}><X size={18} /></button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Tipo de Elemento</label>
+                <select
+                  value={editingEquipo.tipo_elemento || 'EQUIPO'}
+                  onChange={e => setEditingEquipo({ ...editingEquipo, tipo_elemento: e.target.value })}
+                  className="est-select"
+                  style={{ width: '100%', marginTop: '4px' }}
+                >
+                  <option value="EQUIPO">Equipo Inventariado</option>
+                  <option value="ACCESORIO_REFACCION">Accesorio / Refacción (sin inventario)</option>
+                </select>
+              </div>
               <div>
-                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>No. Inventario</label>
-                <input type="text" value={editingEquipo.no_inventario || ''} onChange={e => setEditingEquipo({ ...editingEquipo, no_inventario: e.target.value })} className="est-select" style={{ width: '100%', marginTop: '4px' }} />
+                <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                  {editingEquipo.tipo_elemento === 'ACCESORIO_REFACCION' ? 'Clave Distintiva (AR-XXXX)' : 'No. Inventario'}
+                </label>
+                <input
+                  type="text"
+                  placeholder={editingEquipo.tipo_elemento === 'ACCESORIO_REFACCION' ? 'Auto: AR-XXXX si se deja vacío' : ''}
+                  value={editingEquipo.no_inventario || ''}
+                  onChange={e => setEditingEquipo({ ...editingEquipo, no_inventario: e.target.value })}
+                  className="est-select"
+                  style={{ width: '100%', marginTop: '4px' }}
+                />
               </div>
               <div>
                 <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Estatus</label>
@@ -1092,14 +1211,36 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
               </div>
               {editingComp.equipos.length > 0 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px', maxHeight: '110px', overflowY: 'auto' }}>
-                  {editingComp.equipos.map(eq => (
-                    <span key={eq.id_equipo} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 8px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 600, background: 'var(--cenam-blue-light)', color: 'var(--cenam-blue)', border: '1px solid var(--cenam-blue-border)' }}>
-                      {eq.no_inventario || `#${eq.id_equipo}`} &bull; {eq.descripcion}
-                      <button type="button" onClick={() => setEditingComp({ ...editingComp, equipos: editingComp.equipos.filter(x => x.id_equipo !== eq.id_equipo) })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, display: 'flex' }}>
-                        <X size={13} />
-                      </button>
-                    </span>
-                  ))}
+                  {editingComp.equipos.map(eq => {
+                    const isAcc = eq.tipo_elemento === 'ACCESORIO_REFACCION';
+                    const marcaModelo = [eq.marca, eq.modelo].filter(Boolean).join(' ');
+                    const textoEquipo = [eq.descripcion, marcaModelo].filter(Boolean).join(' · ');
+                    const claveVisual = eq.no_inventario || (isAcc ? `AR-${String(eq.id_equipo).padStart(4, '0')}` : 'Sin inv.');
+                    return (
+                      <span
+                        key={eq.id_equipo}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '3px 8px',
+                          borderRadius: '999px',
+                          fontSize: '0.74rem',
+                          fontWeight: 600,
+                          background: isAcc ? 'rgba(124, 58, 237, 0.12)' : 'var(--cenam-blue-light)',
+                          color: isAcc ? '#7c3aed' : 'var(--cenam-blue)',
+                          border: `1px solid ${isAcc ? 'rgba(124, 58, 237, 0.35)' : 'var(--cenam-blue-border)'}`
+                        }}
+                      >
+                        <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{claveVisual}</span>
+                        {isAcc && <span style={{ fontSize: '0.65rem', opacity: 0.9 }}>[Acc./Ref.]</span>}
+                        <span>&bull; {textoEquipo}</span>
+                        <button type="button" onClick={() => setEditingComp({ ...editingComp, equipos: editingComp.equipos.filter(x => x.id_equipo !== eq.id_equipo) })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, display: 'flex' }}>
+                          <X size={13} />
+                        </button>
+                      </span>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1126,11 +1267,28 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
 
             {compModalMode === 'equipos' && (
               <>
+                <div style={{ display: 'flex', gap: '6px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                  {[
+                    { id: 'TODOS', label: 'Todos' },
+                    { id: 'EQUIPO', label: 'Equipos' },
+                    { id: 'ACCESORIO_REFACCION', label: 'Accesorios y Refacciones' }
+                  ].map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setModalEqTipoFiltro(opt.id)}
+                      className={`est-tab-btn ${modalEqTipoFiltro === opt.id ? 'active' : ''}`}
+                      style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
                 <div className="est-search-box" style={{ marginBottom: '8px' }}>
                   <Search size={14} />
                   <input
                     type="text"
-                    placeholder="Buscar equipo en catálogo (No. Inv, ID, marca, modelo, serie, descripción)..."
+                    placeholder="Buscar equipo o accesorio (No. Inv/AR, ID, marca, modelo, serie, descripción)..."
                     value={modalEqQuery}
                     onChange={e => setModalEqQuery(e.target.value)}
                   />
@@ -1152,7 +1310,7 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
                           } else {
                             setEditingComp({
                               ...editingComp,
-                              equipos: [...editingComp.equipos, { id_equipo: eq.id_equipo, no_inventario: eq.no_inventario, descripcion: eq.descripcion, marca: eq.marca, modelo: eq.modelo, es_critico: true }]
+                              equipos: [...editingComp.equipos, { id_equipo: eq.id_equipo, no_inventario: eq.no_inventario, tipo_elemento: eq.tipo_elemento || 'EQUIPO', descripcion: eq.descripcion, marca: eq.marca, modelo: eq.modelo, es_critico: true }]
                             });
                           }
                         }}
@@ -1164,8 +1322,14 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
                         }}
                       >
                         <div>
-                          <strong>{eq.no_inventario || `#${eq.id_equipo}`}</strong> &bull; {eq.descripcion}
-                          <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>{eq.marca} {eq.modelo} &bull; Serie: {eq.numero_serie}</div>
+                          <strong>{eq.no_inventario || (eq.tipo_elemento === 'ACCESORIO_REFACCION' ? `AR-${String(eq.id_equipo).padStart(4, '0')}` : `#${eq.id_equipo}`)}</strong>
+                          {eq.tipo_elemento === 'ACCESORIO_REFACCION' && (
+                            <span style={{ marginLeft: '6px', fontSize: '0.67rem', padding: '1px 6px', borderRadius: '999px', background: 'rgba(124, 58, 237, 0.14)', color: '#7c3aed', fontWeight: 700 }}>
+                              Acc./Ref.
+                            </span>
+                          )}
+                          {' '}&bull; {eq.descripcion}
+                          <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>{[eq.marca, eq.modelo].filter(Boolean).join(' ') || '—'} &bull; Serie: {eq.numero_serie || '—'}</div>
                         </div>
                         <span style={{ fontWeight: 700, color: 'var(--cenam-blue)' }}>{isAdded ? '✓ Agregado' : '+ Agregar'}</span>
                       </div>
