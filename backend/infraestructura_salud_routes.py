@@ -344,17 +344,18 @@ def create_salud_blueprint(dm, sql_conn):
             if eq:
                 pn_equipos[int(pid)].append({**eq, 'es_critico': bool(crit), 'rel_obs': obs or ''})
 
-        # 4. Estatus efectivo de SM y PN (propio o peor estatus entre sus equipos)
+        # 4. Estatus efectivo de SM y PN (predomina el estatus declarado en SM/PN; si no tiene, propaga el de sus equipos)
         sm_effective = {}
         for s in dm.sistemas_maestros:
             sid = int(s['id'])
+            has_own = sid in sm_own_state
             own = sm_own_state.get(sid, {'id_estatus': default_id, 'observaciones': ''})
             own_est = estatus_by_id.get(own['id_estatus'], default_ok)
             eqs = sm_equipos.get(sid, [])
             eq_problems = [e for e in eqs if e['estatus'] and e['estatus']['es_problema']]
             eff_est = own_est
-            if not (own_est and own_est['es_problema']) and eq_problems:
-                # Propagar el primer estatus problemático de equipo (orden más severo)
+            if not has_own and eq_problems:
+                # Solo si el SM no tiene estatus declarado, propagar el peor estatus de sus equipos
                 eq_problems_sorted = sorted(eq_problems, key=lambda x: x['estatus']['orden'], reverse=True)
                 eff_est = eq_problems_sorted[0]['estatus']
             sm_effective[sid] = {
@@ -369,12 +370,13 @@ def create_salud_blueprint(dm, sql_conn):
         pn_effective = {}
         for p in dm.patrones_maestros:
             pid = int(p['id'])
+            has_own = pid in pn_own_state
             own = pn_own_state.get(pid, {'id_estatus': default_id, 'observaciones': ''})
             own_est = estatus_by_id.get(own['id_estatus'], default_ok)
             eqs = pn_equipos.get(pid, [])
             eq_problems = [e for e in eqs if e['estatus'] and e['estatus']['es_problema']]
             eff_est = own_est
-            if not (own_est and own_est['es_problema']) and eq_problems:
+            if not has_own and eq_problems:
                 eq_problems_sorted = sorted(eq_problems, key=lambda x: x['estatus']['orden'], reverse=True)
                 eff_est = eq_problems_sorted[0]['estatus']
             pn_effective[pid] = {

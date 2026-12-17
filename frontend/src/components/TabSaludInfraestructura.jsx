@@ -269,6 +269,23 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        if (isNew && editingComp && data.id_equipo) {
+          setEditingComp(prev => prev ? {
+            ...prev,
+            equipos: [
+              ...prev.equipos,
+              {
+                id_equipo: data.id_equipo,
+                no_inventario: data.no_inventario || editingEquipo.no_inventario || '',
+                tipo_elemento: data.tipo_elemento || editingEquipo.tipo_elemento || 'EQUIPO',
+                descripcion: editingEquipo.descripcion,
+                marca: editingEquipo.marca || '',
+                modelo: editingEquipo.modelo || '',
+                es_critico: true
+              }
+            ]
+          } : prev);
+        }
         setEditingEquipo(null);
         const isAcc = editingEquipo.tipo_elemento === 'ACCESORIO_REFACCION';
         showToast(isNew ? (isAcc ? 'Accesorio/Refacción registrado' : 'Equipo registrado') : (isAcc ? 'Accesorio/Refacción actualizado' : 'Equipo actualizado'));
@@ -1092,9 +1109,9 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
         </div>
       )}
 
-      {/* MODAL EQUIPO */}
+      {/* MODAL EQUIPO / ACCESORIO */}
       {editingEquipo && (
-        <div className="est-modal-backdrop">
+        <div className="est-modal-backdrop" style={{ zIndex: 1100 }}>
           <div className="est-modal-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
@@ -1267,22 +1284,37 @@ export default function TabSaludInfraestructura({ apiBase, currentUser }) {
 
             {compModalMode === 'equipos' && (
               <>
-                <div style={{ display: 'flex', gap: '6px', marginBottom: '8px', flexWrap: 'wrap' }}>
-                  {[
-                    { id: 'TODOS', label: 'Todos' },
-                    { id: 'EQUIPO', label: 'Equipos' },
-                    { id: 'ACCESORIO_REFACCION', label: 'Accesorios y Refacciones' }
-                  ].map(opt => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setModalEqTipoFiltro(opt.id)}
-                      className={`est-tab-btn ${modalEqTipoFiltro === opt.id ? 'active' : ''}`}
-                      style={{ padding: '4px 10px', fontSize: '0.74rem' }}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    {[
+                      { id: 'TODOS', label: 'Todos' },
+                      { id: 'EQUIPO', label: 'Equipos' },
+                      { id: 'ACCESORIO_REFACCION', label: 'Accesorios y Refacciones' }
+                    ].map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setModalEqTipoFiltro(opt.id)}
+                        className={`est-tab-btn ${modalEqTipoFiltro === opt.id ? 'active' : ''}`}
+                        style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditingEquipo({
+                      isNew: true, id_equipo: '', no_inventario: '', tipo_elemento: 'ACCESORIO_REFACCION',
+                      descripcion: '', marca: '', modelo: '', numero_serie: '',
+                      id_resguardo: '', nombre_resguardo: '', id_estatus: defaultEstatusId, observaciones: ''
+                    })}
+                    className="est-btn-secondary"
+                    style={{ padding: '4px 10px', fontSize: '0.74rem', color: '#7c3aed', borderColor: 'rgba(124, 58, 237, 0.35)' }}
+                    title="Registrar un nuevo accesorio o refacción y agregarlo a este elemento"
+                  >
+                    <Plus size={13} /> Nuevo Accesorio / Refacción
+                  </button>
                 </div>
                 <div className="est-search-box" style={{ marginBottom: '8px' }}>
                   <Search size={14} />
